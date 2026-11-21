@@ -24,7 +24,6 @@ import {
   type WorkItemDetail,
 } from "./gui/contract.js";
 import { getFlow, setFlow as persistFlow } from "./flow.js";
-import { registerAgents } from "./agents.js";
 import { sortWorkItems } from "./work-list.js";
 import { captureWorkItem } from "./work-capture.js";
 import { notificationLocale, tn } from "./notifications.js";
@@ -453,9 +452,9 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
 
     setFlow: async (flow) => {
       const next = persistFlow(flow as PlanFlow);
-      // The planner's baked-in `system` names the peer agent (Build/Executor)
-      // per flow; re-register so it stays accurate after the toggle.
-      await registerAgents(ctx, next);
+      // Nothing to re-register: the agents carry no flow-dependent bytes any
+      // more. The next boundary (agent switch) or the `context` hook
+      // reconciliation delivers the role block with the new peer name.
       return next;
     },
 

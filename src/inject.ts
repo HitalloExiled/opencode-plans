@@ -10,9 +10,11 @@
  * - The plan block is DYNAMIC (progress, step ids), so it never touches
  *   `system`: it is appended to the tail of the last user message, and only
  *   after a compaction, when the plan text is no longer in the conversation.
- * - The `<plans-flow>` block is the dedicated flow's extension: constant, in
- *   the tail, so the Plan/Build clone keeps the exact system the native agents
- *   send. The reminder itself (also a tail message) lives in `plan-reminder.ts`.
+ * - The `<plans-flow>` role is constant per agent. It is delivered once — and
+ *   again only when the agent changes or a compaction drops it — as a persisted
+ *   message, never in `system`: planner and executor must share the same head,
+ *   and replaying it every turn is a token tax with no benefit. The reminder
+ *   itself (also a tail message) lives in `plan-reminder.ts`.
  */
 
 import { planProgress, type Plan, type WorkItemRow } from "./store.js";
@@ -101,6 +103,70 @@ export function plansFlowBlock(
   return [PLANS_FLOW_OPEN, ...PLANS_FLOW_COMMON, role, "</plans-flow>"].join("\n");
 }
 
+export function isFlowAgent(agent: string | undefined): boolean {
+  return agent === "planner" || agent === "executor";
+}
+
+/**
+ * The last `<plans-flow>` block already in the conversation, if any.
+ *
+ * Only a part that OPENS with the tag counts: a compaction summary can quote
+ * the tag mid-text, and treating that as the block would make the injection
+ * refuse itself for the rest of the session.
+ */
+export function lastFlowBlock(messages: readonly InjectMessage[]): string | undefined {
+  return messages.reduce<string | undefined>((found, message) => {
+    for (const part of message.content) {
+      if (part.type !== "text") continue;
+      const text = (part.text ?? "").trimStart();
+      if (text.startsWith(PLANS_FLOW_OPEN)) found = text;
+    }
+    return found;
+  }, undefined);
+}
+
+export type FlowPatch = { text: string; at: number };
+
+/**
+ * What the request needs, if anything: the role of the agent running now.
+ *
+ * It is delivered once per agent — and again only when the agent changes (the
+ * peer name is part of the bytes) or a compaction drops it. Never per request
+ * (that is a tax on every turn) and never in `system` (the head must stay
+ * byte-identical for the prefix cache).
+ *
+ * It lands right before the user's prompt (the core's own placement for the
+ * Plan reminder), so the first request after a switch or compaction already
+ * carries the contract where the model expects it. `onContext` persists the
+ * same bytes as a synthetic message, so from the next request on the history
+ * carries them and the splice never happens again.
+ */
+export function plansFlowPatch(
+  messages: readonly InjectMessage[],
+  agent: string | undefined,
+  peer: "build" | "executor",
+): FlowPatch | undefined {
+  const expected = plansFlowBlock(agent, peer);
+  if (!expected || lastFlowBlock(messages) === expected) return undefined;
+  const at = messages.at(-1)?.role === "user" ? messages.length - 1 : messages.length;
+  return { text: expected, at };
+}
+
+/**
+ * Splices the role into the request and returns the text that was added, so
+ * the caller can persist the same bytes as a synthetic message — the same
+ * contract as `applyPlanReminder`.
+ */
+export function applyPlansFlow(
+  messages: InjectMessage[],
+  agent: string | undefined,
+  peer: "build" | "executor",
+): string | undefined {
+  const patch = plansFlowPatch(messages, agent, peer);
+  if (!patch) return undefined;
+  messages.splice(patch.at, 0, { role: "user", content: [{ type: "text", text: patch.text }] });
+  return patch.text;
+}
 
 const MAX_PENDING_STEPS = 8;
 const MAX_STEP_TEXT = 240;

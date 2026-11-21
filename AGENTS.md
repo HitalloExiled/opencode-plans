@@ -12,8 +12,10 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
   Defined in `plans.ts`, registered in `index.ts`.
 - **GUI** — a SolidJS side panel (`./gui-experimental`), registered in the
   desktop app. Entry `src/gui.tsx`.
-- **Context** — `src/inject.ts` adds two layers with opposite cache rules:
-  a constant `Plans routing` system part on every request, and a
+- **Context** — `src/inject.ts` adds the layers with the right cache rule: a
+  constant `Plans routing` system part on every request (except the flow
+  agents), the `<plans-flow>` role and the planner's reminder as
+  boundary-persisted messages (created / agent switch / compaction), and a
   `<plans-context>` block appended to the tail of the last user message, only
   after a compaction.
 - **Capture** — `src/capture.ts` finds the last Plan-agent message for
@@ -34,7 +36,8 @@ src/plan-body.ts         PURE step parsing/template/reassembly helpers (server +
 src/agents.ts            the plugin's primary agents (planner, executor) + registration
 src/rpc.ts               server RPC handlers (list/read/write + notifications)
 src/capture.ts           last Plan-agent message extraction
-src/inject.ts            routing rule (system) + post-compaction block (tail)
+src/inject.ts            routing rule (system) + plans-flow role/reminder
+                         (boundary-persisted messages) + post-compaction block
 src/gui.tsx              ./gui-experimental entry → setup
 src/gui/contract.ts      PlansRpc contract + Effect schemas
 src/gui/setup.tsx        renderer: registers the Planos tab, the window.bottom launcher, the pill
@@ -66,33 +69,33 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   `PlansRpc.save` (editor) are the explicit entry points. The hint button only
   sends a user-message nudge asking the agent to call `plans.save`; it never
   captures the last message itself.
-- **`planner`/`executor` carry the `<plans-flow>` role baked into `system`,
-  not in the request tail.** Plan and Build have no `system` of their own, and
-  matching that byte for byte used to be a hard rule — abandoned deliberately
-  (2026-11-18) because the role text is constant per flow (only the peer
-  agent's name changes, and only on the rare flow toggle), so re-sending it
-  as a tail block on every single request was pure token waste, not a
-  cache-correctness need: it never touched the cache-sensitive prefix either
-  way. `agentSpecs(flow)` in `src/agents.ts` computes it; `registerAgents(ctx,
-  flow)` writes it into `item.system` once at `setup()` and again whenever
-  `setFlow` (the GUI toggle, `src/rpc.ts`) changes the flow. An A/B smoke test
-  (two real planner sessions, same task, old tail vs. new system) showed no
-  quality difference. The dynamic reminder (`plan-reminder.ts`) could not move
-  the same way — it reacts to Plan-mode enter/leave transitions — and still
-  rides the tail every request.
+- **`planner`/`executor` deliver the `<plans-flow>` role as a persisted
+  message — never in `system`, never replayed per request.** The request head
+  (`system` + tool list) must stay byte-identical between the two agents, or
+  the provider's prefix cache misses and a switch re-prefills the whole
+  conversation (122.999 tokens, ~66 s on single200 — the `c2bec59` regression
+  baked the role into each agent's `system`, and the tool list diverged at the
+  same time). The role is delivered once per agent — on session creation, on
+  an agent switch, or after a compaction drops it — by persisting it as a
+  synthetic message (`flowDeliveries` in `src/flow-rules.ts`, the same
+  boundary mechanism the core uses for its Plan reminder), with the `context`
+  hook reconciling (splice when missing + persist) as the safety net. A
+  steady-state request pays zero bytes for it; a switch pays only the new
+  block (~300 tokens).
 - **The routing rule goes to every agent except `planner`/`executor`.** Those
-  two already carry the equivalent contract baked into `system`, so the
-  routing rule would just duplicate it; every other agent (`plan`, `build`,
+  two carry the equivalent contract as a persisted message, so the routing
+  rule would just duplicate it; every other agent (`plan`, `build`,
   subagents) gets it instead. It is constant and re-pushed VERBATIM on every
   request it applies to — never only on the first one: a shrinking head forces
   a full re-prefill of the conversation. Whether an agent gets the rule depends
   only on the agent id, never on the flow switch.
 - **Injection is cache-first, in three layers.** The routing rule (`plan`,
-  `build`, subagents) and the `<plans-flow>` role (`planner`, `executor`) are
-  both constant and live in `system`, pushed/registered once, not recomputed
-  per request. Anything dynamic (progress, step ids, plan titles, the
-  Plan-mode reminder) goes to the tail of the last user message, never to
-  `system`. There is no post-turn nudge.
+  `build`, subagents) is constant and lives in `system`, re-pushed verbatim on
+  every request it applies to. The `<plans-flow>` role and the planner's
+  reminder are boundary-delivered persisted messages: spliced only when the
+  history lacks them, so a steady-state request pays nothing. Anything dynamic
+  (progress, step ids, plan titles, the work-items list) goes to the tail of
+  the last user message, never to `system`. There is no post-turn nudge.
 - **Tool descriptions are truncated by the Code Mode catalog at ~119
   characters.** Keep every tool and namespace description ≤110 with the
   load-bearing sentence first; parameter descriptions stay ≤6 words.
@@ -104,7 +107,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   (default) or `dedicated`. `native` maps execute -> `build`, pause -> `plan`;
   `dedicated` maps execute -> `executor`, pause -> `planner`. `/save-plan`
   accepts `plan` and `planner` in both flows — it is not an agent switch.
-  The read-only contract (reminder + `<plans-flow>` tail, see below) is a
+  The read-only contract (reminder + `<plans-flow>` message, see below) is a
   property of the **agent id**, not the flow: a `planner` selected by hand
   while the switch is off still gets the same bytes as a dedicated-flow
   planner. The flow is read only to pick the *name* of the peer agent inside
@@ -115,16 +118,20 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   code — see `applyContextLayers` in `index.ts` and `test/context-e2e.test.ts`.
 - **`planner` is Plan and `executor` is Build, replicated by behavior.** Both
   live in `src/agents.ts` (registered with `ctx.agent.transform`; `update`
-  upserts). They copy the native descriptions; unlike Plan/Build, they carry
-  the `<plans-flow>` role baked into `system` (see above).
-  `executor` keeps Build's rules (editing open). `planner` keeps Plan's
-  **minus the `~/.opencode/plan/*` exception**: only `edit * deny`. The plan
-  record is `plans.db`, so there is no markdown to allow. With no allow rule
-  the runtime's `whollyDisabled` hides `edit`/`write`/`patch` from the
-  planner's catalog entirely — stronger than a denial, and the reason the tool
-  hook below is a safety net rather than a live path. Shell stays allowed on
-  the planner, exactly like Plan: read-only is an instruction for shell, not a
-  permission, so a redirect can still write.
+  upserts). They copy the native descriptions and carry **no `system` prompt**:
+  the role travels as a persisted message (see above), and a per-agent `system`
+  would break the shared head. `executor` keeps Build's rules (editing open).
+  `planner` keeps Plan's permission set **byte for byte, including the
+  `~/.opencode/plan/*` exception** — even though this plugin's plan record is
+  `plans.db` and there is no markdown to allow. That exception is not a
+  functional grant: it is what keeps the tool list identical. The runtime
+  hides a tool when the LAST rule matching its action is a wildcard deny, so
+  without the path rule the planner's catalog would drop `edit`/`write`/
+  `patch` (~2 KB) and the head would diverge from the executor's again.
+  Read-only is enforced per path (every path outside the plan directory is
+  denied), and the `tool.hook` below stays a safety net. Shell stays allowed
+  on the planner, exactly like Plan: read-only is an instruction for shell,
+  not a permission, so a redirect can still write.
 - **The core's `enter`/`leave` are replicated byte for byte; the planner has
   its own reminder.** `src/plan-reminder.ts` mirrors `enter`/`leave` exactly —
   that is what the native `plan` agent reconciles against, and
@@ -141,27 +148,31 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   `Cannot use <tool> to modify files: the plans flow is read-only; save the
   plan with plans.save.` ("outside the Plan directory" would be false for every
   path.)
-- **The reminder is spliced, never persisted.** For the native `plan` agent a
-  synthetic copy would be indistinguishable from Plan's own reminder; the
-  core's reconciler would then treat it as stale for any agent other than
-  `plan` and append `leave` on every request, which our hook would answer with
-  `enter` again — an endless enter/leave ping-pong. Splicing into
-  `event.messages` gives the model the same bytes without leaving a copy the
-  core can fight.
-- **The extension is a `<plans-flow>` role in `system`, not a tail block
-  anymore.** `src/inject.ts` still holds the shared contract (save in the same
-  turn, one plan per request, step tracking) plus the per-agent role
-  (`plannerFlow(runAgentName)`, `EXECUTOR_FLOW`) as `plansFlowBlock`, but
-  `src/agents.ts`'s `agentSpecs(flow)` is what consumes it now, baking it into
-  `item.system` for `planner`/`executor` via `registerAgents`. `index.ts` no
-  longer appends it to the tail. **Dedicated seeds are short on purpose**:
-  execute names only the plan (and the work item), plan/replan names the item,
-  the body and the `plans.save` call; the baked-in system carries the rest.
-  The native flow keeps the long prompts (`execute.prompt*`, `work.plan.prompt`,
+- **The reminder is persisted at boundaries, reconciled when missing.** The
+  danger that motivated the old splice-only design was a persisted copy being
+  indistinguishable from the core's own reminder — the core's reconciler would
+  then fight it into an enter/leave ping-pong. That danger does not exist for
+  our bytes: `PLANNER_REMINDER` differs from the core's text, so the core
+  never recognizes it, and our stale check covers `PLANNER_REMINDER` only
+  (it never touches the native `plan` reminder, so the two reconcilers cannot
+  race). `flowDeliveries` persists enter/leave on `session.created` and
+  `session.agent.selected`; the `context` hook splices when missing and
+  persists the same bytes.
+- **The extension is a persisted `<plans-flow>` message — not a system, not a
+  per-request tail block.** `src/inject.ts` still holds the shared contract
+  (save in the same turn, one plan per request, step tracking) plus the
+  per-agent role (`plannerFlow(runAgentName)`, `EXECUTOR_FLOW`) as
+  `plansFlowBlock`; `flowDeliveries` (`src/flow-rules.ts`) picks the bytes for
+  each boundary event, and `index.ts` persists them (via
+  `ctx.session.synthetic`) and reconciles a missing one in the `context`
+  hook. **Dedicated seeds are short on purpose**: execute names only the plan
+  (and the work item), plan/replan names the item, the body and the
+  `plans.save` call; the persisted role carries the rest. The native flow
+  keeps the long prompts (`execute.prompt*`, `work.plan.prompt`,
   `work.replan.prompt`). A planner <-> executor switch re-prefills nothing
-  extra from this layer (same role shape in both); a flow toggle (`setFlow`)
-  re-registers both agents so the peer agent's name inside `planner`'s role
-  stays accurate.
+  from this layer: the head stays identical and only the new role block is
+  evaluated. A flow toggle (`setFlow`) re-registers nothing — the next
+  boundary or the reconciler delivers the role with the new peer name.
 - **Saving is the expected behavior, not a permission.** The routing rule says
   it imperatively and spells out that the core Plan-mode reminder about "plan
   files" does not cover `plans.save`/`plans.update` (it means markdown under
@@ -293,8 +304,9 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   pure and tested): repository path, initiative name, overview, the work map
   (status + blockers, from `getWorkItem`'s `map`) and the instructions to read
   the repository before planning and to declare `touches` in `plans.save`. It is
-  per item, so it goes in the seed (a user message), never in the constant
-  `<plans-flow>` role (now baked into `system`). Replanning reuses the plan's session; a
+  per item, so it goes in the seed (a user message), never in the persisted
+  `<plans-flow>` role (delivered once at the session boundary). Replanning
+  reuses the plan's session; a
   `location not found` (a removed worktree) falls back to a new session in the
   repository, like Execute.
 - **`plans.link`** adopts a saved plan into an item (`workItemID: null`
@@ -471,8 +483,13 @@ bun test plugins/plans/test
 - `test/plan-body.test.ts` — exact step extraction, template, reassembly, GUI body.
 - `test/tools.test.ts` — tool input contracts (e.g. `plans.get` string/object forms).
 - `test/capture.test.ts` — plan-message capture (pure functions).
-- `test/inject.test.ts` — routing rule byte-identity, tail block, compaction
-  detection and the tool-description budget.
+- `test/inject.test.ts` — routing rule byte-identity, plans-flow block text,
+  tail block, compaction detection and the tool-description budget.
+- `test/context-e2e.test.ts` — agent x flow matrix: `system` stays empty for
+  flow agents, the role/reminder are delivered once and reconciled (a switch
+  delivers only the new role; a compaction or a stale flow re-delivers).
+- `test/flow.test.ts` — flow persistence + `flowDeliveries` boundary matrix
+  (created / agent.selected: enter, leave, role per peer).
 
 Uses `bun test` (Bun's built-in runner).
 

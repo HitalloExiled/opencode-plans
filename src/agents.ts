@@ -5,20 +5,22 @@
  * injects on every request; Build is the same definition with editing
  * allowed. The permission set mirrors Plan/Build byte for byte.
  *
- * The `<plans-flow>` role (`plansFlowBlock` in `inject.ts`) is NOT replayed
- * per request: it is constant per agent (only the peer agent's name varies
- * with the flow, and the flow only changes on a rare toggle, not per turn),
- * so paying its ~500-600 bytes again on every single request is pure waste —
- * it never contributes to cache busting (it lives in the tail either way),
- * only to token cost. It is baked into `item.system` instead, which breaks
- * the previous byte-for-byte parity with native Plan/Build (a deliberate
- * trade; see notes/decision from 2026-11-18). The dynamic reminder
- * (`plan-reminder.ts`, reacts to Plan-mode enter/leave) still has to be
- * spliced per request — there is no per-agent constant for it.
+ * Neither agent carries a `system` prompt: the head of the request (`system` +
+ * tool list) must stay byte-identical between planner and executor, or the
+ * provider's prefix cache misses and an agent switch re-prefills the whole
+ * conversation (122.999 tokens, ~66 s on single200). The `<plans-flow>` role
+ * (`inject.ts`) is therefore delivered as a message — spliced into the request
+ * and persisted once, the same shape the core Plan plugin uses — instead of
+ * being baked into `system` (which made the two systems differ at byte 597,
+ * `Role: planner.` vs `Role: executor.`) or replayed in the tail per request
+ * (which paid ~500-600 bytes on every turn).
  *
- * One deliberate deviation: the planner drops Plan's `~/.opencode/plan/*`
- * exception. This plugin's plan record lives in `plans.db`, so there is no
- * markdown to allow and every edit stays denied.
+ * Plan's trailing `~/.opencode/plan/*` exception is kept, even though this
+ * plugin's plan record lives in `plans.db`. It is not a functional grant we
+ * need; it is what keeps the tool list identical: the runtime hides a tool
+ * when the LAST rule matching its action is a wildcard deny, so without it
+ * the planner loses `edit`/`write`/`patch` (~2 KB) and the head diverges from
+ * the executor's again.
  *
  * `ctx.agent.transform(editor => editor.update(id, fn))` **upserts**: the
  * runtime creates the agent when the id does not exist, so no `add` is needed.
@@ -26,9 +28,8 @@
 
 import type { Plugin } from "@opencode/plugin";
 import { Agent } from "@opencode/schema/agent";
-import { plansFlowBlock } from "./inject.js";
-import type { PlanFlow } from "./gui/contract.js";
-import { runAgent } from "./flow-rules.js";
+import { join } from "node:path";
+import { PLAN_DIR } from "./plan-reminder.js";
 
 export type AgentPermission = {
   action: string;
@@ -41,18 +42,23 @@ export type AgentSpec = {
   name: string;
   description: string;
   permissions: readonly AgentPermission[];
+  /** Always undefined here: a per-agent system breaks the shared head. */
+  system?: string;
 };
 
 /**
- * Plan's permission set, minus its plan-directory exception.
+ * Plan's permission set, byte for byte (`packages/core/src/plugin/plan.ts`).
  *
- * The plugin keeps the plan record in `plans.db`, so there is no markdown file
- * to allow: every edit path stays denied. `edit`, `write` and `patch` are all
- * checked against the `edit` action.
+ * `edit`, `write` and `patch` are all checked against the `edit` action, so the
+ * wildcard deny closes every path; the trailing exception only re-opens Plan's
+ * own markdown directory. Keeping it matters for the request head rather than
+ * for the planner's behavior: the runtime advertises a tool only when the last
+ * rule for its action is not a wildcard deny (see the header).
  */
 const PLAN_PERMISSIONS: readonly AgentPermission[] = [
   { action: "question", resource: "*", effect: "allow" },
   { action: "edit", resource: "*", effect: "deny" },
+  { action: "edit", resource: join(PLAN_DIR, "*"), effect: "allow" },
 ];
 
 /** Build's own rules (`packages/core/src/plugin/agent.ts`); editing stays open. */
@@ -60,34 +66,6 @@ const BUILD_PERMISSIONS: readonly AgentPermission[] = [
   { action: "question", resource: "*", effect: "allow" },
 ];
 
-export type AgentSpecWithSystem = AgentSpec & { system: string };
-
-/**
- * Builds the two specs for a given flow: the `<plans-flow>` role baked into
- * `system` (constant for the flow; only the peer agent's name changes between
- * native and dedicated), computed once per flow instead of once per request.
- */
-export function agentSpecs(flow: PlanFlow): readonly AgentSpecWithSystem[] {
-  const peer = runAgent(flow);
-  return [
-    {
-      id: "planner",
-      name: "Planner",
-      description: "Read-only agent for exploring the codebase and planning work before implementation.",
-      permissions: PLAN_PERMISSIONS,
-      system: plansFlowBlock("planner", peer)!,
-    },
-    {
-      id: "executor",
-      name: "Executor",
-      description: "The default agent. Executes tools based on configured permissions.",
-      permissions: BUILD_PERMISSIONS,
-      system: plansFlowBlock("executor", peer)!,
-    },
-  ];
-}
-
-// Kept for tests/callers that only need identity/permissions, independent of flow.
 export const PLANNER_AGENT: AgentSpec = {
   id: "planner",
   name: "Planner",
@@ -133,17 +111,19 @@ export function applyPermissions(
 }
 
 /**
- * Registers (upserts) the plugin's agents. Call once from `setup`, and again
- * whenever the flow toggles (`setFlow`), so the peer agent named inside the
- * planner's `system` stays accurate without ever touching it per request.
+ * Registers (upserts) the plugin's agents. Call once from `setup`: nothing in
+ * them depends on the flow any more (the role names the peer at delivery time,
+ * not at registration time).
  */
-export async function registerAgents(ctx: Plugin.Context, flow: PlanFlow) {
+export async function registerAgents(ctx: Plugin.Context) {
   return ctx.agent.transform((editor) => {
-    for (const spec of agentSpecs(flow)) {
+    for (const spec of AGENTS) {
       editor.update(spec.id, (item) => {
         item.name = Agent.Name.make(spec.name);
         item.description = spec.description;
         item.mode = "primary";
+        // Explicitly clear: an older version baked the role into `system`, and
+        // a hot reload must not leave those bytes behind in the head.
         item.system = spec.system;
         applyPermissions(item.permissions, spec.permissions);
       });

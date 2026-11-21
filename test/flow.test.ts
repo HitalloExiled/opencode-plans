@@ -7,6 +7,9 @@ const dir = mkdtempSync(join(tmpdir(), "plans-flow-"));
 process.env.PLANS_DB = join(dir, "plans.db");
 
 const { DEFAULT_FLOW, flowPath, getFlow, resetFlowCache, setFlow } = await import("../src/flow");
+import { flowDeliveries } from "../src/flow-rules";
+import { leave, PLANNER_REMINDER } from "../src/plan-reminder";
+import { plansFlowBlock } from "../src/inject";
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -43,5 +46,75 @@ describe("flow setting", () => {
     expect(setFlow("native")).toBe("native");
     resetFlowCache();
     expect(getFlow()).toBe("native");
+  });
+});
+
+describe("flow boundary deliveries (session.created / agent.selected)", () => {
+  const nativePlanner = plansFlowBlock("planner", "build")!;
+  const nativeExecutor = plansFlowBlock("executor", "build")!;
+  const dedicatedPlanner = plansFlowBlock("planner", "executor")!;
+  const dedicatedExecutor = plansFlowBlock("executor", "executor")!;
+
+  test("a session born on the dedicated planner gets the reminder and its role", () => {
+    expect(flowDeliveries({ type: "session.created", sessionID: "s", agent: "planner" }, "dedicated")).toEqual([
+      PLANNER_REMINDER,
+      dedicatedPlanner,
+    ]);
+  });
+
+  test("a session born on the executor gets only its role", () => {
+    expect(flowDeliveries({ type: "session.created", sessionID: "s", agent: "executor" }, "dedicated")).toEqual([
+      dedicatedExecutor,
+    ]);
+    expect(flowDeliveries({ type: "session.created", sessionID: "s", agent: "executor" }, "native")).toEqual([
+      nativeExecutor,
+    ]);
+  });
+
+  test("a session born on a non-flow agent delivers nothing", () => {
+    for (const agent of ["plan", "build", undefined]) {
+      expect(flowDeliveries({ type: "session.created", sessionID: "s", agent }, "dedicated")).toEqual([]);
+    }
+  });
+
+  test("entering the planner persists the reminder and the role", () => {
+    expect(
+      flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent: "planner", previous: "executor" }, "dedicated"),
+    ).toEqual([PLANNER_REMINDER, dedicatedPlanner]);
+  });
+
+  test("leaving the planner persists leave; entering a flow agent also delivers its role", () => {
+    // Non-flow targets: only the leave.
+    for (const agent of ["build", "plan"]) {
+      expect(
+        flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent, previous: "planner" }, "dedicated"),
+      ).toEqual([leave]);
+    }
+    // The executor is a flow agent: leave first, then its own role.
+    expect(
+      flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent: "executor", previous: "planner" }, "dedicated"),
+    ).toEqual([leave, dedicatedExecutor]);
+    // Leaving a non-planner says nothing: the core owns the native reminder.
+    expect(
+      flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent: "build", previous: "plan" }, "native"),
+    ).toEqual([]);
+  });
+
+  test("entering the executor swaps the role (native names Build, dedicated names Executor)", () => {
+    expect(
+      flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent: "executor", previous: "planner" }, "native"),
+    ).toEqual([leave, nativeExecutor]);
+    expect(
+      flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent: "executor", previous: "build" }, "dedicated"),
+    ).toEqual([dedicatedExecutor]);
+  });
+
+  test("a native-flow switch (plan/build) delivers nothing from this plugin", () => {
+    for (const [agent, previous] of [
+      ["plan", "build"],
+      ["build", "plan"],
+    ] as const) {
+      expect(flowDeliveries({ type: "session.agent.selected", sessionID: "s", agent, previous }, "native")).toEqual([]);
+    }
   });
 });
