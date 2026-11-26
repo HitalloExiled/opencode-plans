@@ -18,7 +18,9 @@ import { findLastPlanMessage, type SessionMessageLike } from "./src/capture.js";
 import {
   appendTailBlock,
   appendWorkItemsBlock,
+  applyPlansFlow,
   hasCompaction,
+  isFlowAgent,
   pushRoutingRule,
   renderPlanContext,
   renderWorkItemsContext,
@@ -31,7 +33,7 @@ import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool
 import { MERGE_NAMESPACE, mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } from "./merge.js";
 import { registerAgents } from "./src/agents.js";
 import { getFlow } from "./src/flow.js";
-import { planMessageAgents } from "./src/flow-rules.js";
+import { planMessageAgents, runAgent, flowDeliveries, type FlowEvent } from "./src/flow-rules.js";
 import { applyPlanReminder } from "./src/plan-reminder.js";
 import { PlansRpc } from "./src/gui/contract.js";
 import { notificationLocale, tn, type NotificationLocale } from "./src/notifications.js";
@@ -280,38 +282,42 @@ function workItemsText(store: Store, directory: string): string | undefined {
 }
 
 /**
- * The system/reminder/flow-block layer, pure (no DB, no `ctx`): given the
- * agent and the flow, decides the routing rule, the Plan reminder and the
- * `<plans-flow>` tail. Kept apart from `onContext` so the agent x flow matrix
- * is unit-testable without a database — this is the layer the incident broke.
+ * The system/reminder/role layer, pure (no DB, no `ctx`): given the agent and
+ * the flow, decides the routing rule, the Plan reminder and the `<plans-flow>`
+ * role. Kept apart from `onContext` so the agent x flow matrix is
+ * unit-testable without a database — this is the layer the incident broke.
+ *
+ * Both the reminder and the role are reconciled against the history: spliced
+ * only when missing, so a steady-state request pays nothing for them. When a
+ * splice happens, the texts are returned so the caller can persist them —
+ * once, as synthetic messages — which is what keeps the next request free.
+ * Nothing is ever written to `system` for planner/executor: that is what
+ * keeps the head identical across an agent switch.
  */
 export function applyContextLayers(
   agent: string | undefined,
   flow: ReturnType<typeof getFlow>,
   system: Array<{ type: "text"; text: string }>,
   messages: InjectMessage[],
-): void {
-  // planner/executor carry the plans-flow role baked into their agent
-  // `system` (agents.ts, registerAgents) — constant per flow, never recomputed
-  // per request, so it stops being paid as fresh tokens on every turn. Every
-  // other agent (plan, build, subagents) gets the routing rule instead.
-  const isFlowAgent = agent === "planner" || agent === "executor";
-  // The rule is constant and re-pushed VERBATIM on every request it applies
-  // to, so the head of the prompt stays byte-identical.
-  if (!isFlowAgent) pushRoutingRule(system);
-
+): { role?: string; reminder?: string } {
   // The read-only contract replicates Plan mode for the planner, in either
   // flow: the same reminder the core injects before the prompt, reconciled
   // per request so a compaction or revert cannot strip it.
   //
-  // It is deliberately NOT persisted as a synthetic message. The text is
-  // byte-identical to the core's, so a persisted copy is indistinguishable
-  // from Plan's own reminder; the core's reconciler would then treat it as
-  // stale for any agent other than `plan` and append `leave` on every
-  // request, which our hook would answer with `enter` again — an endless
-  // enter/leave ping-pong. Splicing per request gives the model the same
-  // bytes without leaving a copy the core can fight.
-  if (agent === "planner") applyPlanReminder(messages, agent);
+  // Persisting it is safe because our bytes differ from the core's: the
+  // core's reconciler only recognizes its own `enter`/`leave` texts and
+  // never touches ours (and vice versa — the stale check covers only
+  // `PLANNER_REMINDER`, so the native `plan` agent's reminder stays the
+  // core's business).
+  const reminder = agent === "planner" ? applyPlanReminder(messages, agent) : undefined;
+
+  // The role goes in last, once per agent, and `onContext` persists those same
+  // bytes. Every other agent (plan, build, subagents) gets the routing rule
+  // instead: it is constant and re-pushed VERBATIM, which keeps the head of
+  // the prompt byte-identical.
+  const role = applyPlansFlow(messages, agent, runAgent(flow));
+  if (!isFlowAgent(agent)) pushRoutingRule(system);
+  return { role, reminder };
 }
 
 /**
@@ -323,7 +329,25 @@ export function applyContextLayers(
 async function onContext(ctx: Ctx, event: SessionContext) {
   const agent = String(event.agent);
   // Outside the try/catch: a broken database must not drop the rule.
-  applyContextLayers(agent, getFlow(), event.system, event.messages as InjectMessage[]);
+  const { role, reminder } = applyContextLayers(
+    agent,
+    getFlow(),
+    event.system,
+    event.messages as InjectMessage[],
+  );
+
+  // A splice means the bytes were not in the history yet: persist them once,
+  // as synthetic messages, so the next request finds them there and pays
+  // nothing. The `context` hook only fires on the agent loop (title and
+  // compaction have their own hooks), which is what makes the write safe.
+  for (const text of [role, reminder]) {
+    if (!text) continue;
+    try {
+      await ctx.session.synthetic({ sessionID: event.sessionID, text, resume: false });
+    } catch (error) {
+      console.error(`[plans] context persist failed: ${errorText(error)}`);
+    }
+  }
 
   // The backlog list is dynamic, so it rides the tail, never the system. Every
   // planning agent (the native Plan included) gets it each turn; an executor
@@ -386,6 +410,49 @@ async function onContext(ctx: Ctx, event: SessionContext) {
   }
 }
 
+const FLOW_WATCHER_KEY = "opencode-plans.flowWatcher";
+
+/**
+ * Delivers the flow contract at session boundaries — creation and agent
+ * switches — by persisting it as synthetic messages. The core's Plan plugin
+ * does exactly this for its own reminder, and this is what keeps a switch
+ * from ever depending on a per-request splice: the write is a turn boundary,
+ * never a per-request tax. The `context` hook's reconciliation is the safety
+ * net for the rare case where a write lands late or a compaction drops it.
+ *
+ * The global flag guards hot reloads: the process survives, so an old plugin
+ * instance's watcher would otherwise deliver every boundary twice.
+ */
+function startFlowWatcher(ctx: Ctx): void {
+  const global = globalThis as typeof globalThis & { [key: string]: unknown };
+  if (global[FLOW_WATCHER_KEY] === true) return;
+  global[FLOW_WATCHER_KEY] = true;
+  void (async () => {
+    try {
+      const events = ctx.event.subscribe({
+        types: ["session.created", "session.agent.selected"],
+      });
+      for await (const event of events) {
+        if (event.type !== "session.created" && event.type !== "session.agent.selected") continue;
+        const flowEvent: FlowEvent =
+          event.type === "session.created"
+            ? { type: event.type, sessionID: event.data.sessionID, agent: event.data.agent }
+            : { type: event.type, sessionID: event.data.sessionID, agent: event.data.agent, previous: event.data.previous };
+        const texts = flowDeliveries(flowEvent, getFlow());
+        for (const text of texts) {
+          try {
+            await ctx.session.synthetic({ sessionID: flowEvent.sessionID, text, resume: false });
+          } catch (error) {
+            console.error(`[plans] flow delivery failed: ${errorText(error)}`);
+          }
+        }
+      }
+    } catch (error) {
+      console.error(`[plans] flow watcher failed: ${errorText(error)}`);
+    }
+  })();
+}
+
 export default Plugin.define({
   id: "plans",
   async setup(ctx) {
@@ -420,7 +487,8 @@ export default Plugin.define({
         console.error(`[plans] could not emit plan change: ${errorText(error)}`);
       });
     });
-    const agentRegistration = await registerAgents(ctx, getFlow());
+    const agentRegistration = await registerAgents(ctx);
+    startFlowWatcher(ctx);
     const registrations = await Promise.all([
       registerTools(ctx),
       registerCommand(ctx),

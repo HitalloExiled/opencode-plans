@@ -4,7 +4,7 @@
  *
  * Pure and localized through `t`, because the same block feeds the native and
  * the dedicated seeds and must be testable without the UI. It goes in the seed
- * (a user message), never in the constant `<plans-flow>` tail.
+ * (a user message), never in the persisted `<plans-flow>` role.
  */
 
 import type { Initiative, WorkMapEntry } from "./contract";

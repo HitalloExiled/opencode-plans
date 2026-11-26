@@ -70,10 +70,11 @@ export async function runPlan(input: {
     : null;
 
   // The flow setting picks the agent (one tested mapping, `runAgent`). The
-  // dedicated agents get the contract from the <plans-flow> tail, so the seed
-  // only names the plan (and the item); the native flow has no tail and keeps
-  // the full prompt. A transient RPC failure (e.g. right after a plugin
-  // hot-reload) must not abort the execution: "native" is the default flow.
+  // dedicated agents get the contract from the persisted <plans-flow> message,
+  // so the seed only names the plan (and the item); the native flow has no
+  // persisted role and keeps the full prompt. A transient RPC failure (e.g.
+  // right after a plugin hot-reload) must not abort the execution: "native" is
+  // the default flow.
   const flow = await target.client
     .rpc(PlansRpc)
     .getFlow({})

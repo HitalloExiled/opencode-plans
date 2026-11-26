@@ -30,9 +30,9 @@ export async function planWorkItem(input: {
   const repo = repoForItem(detail.initiative, detail.item.repoID ?? null);
   const directory = input.directory?.trim() || repo?.directory;
 
-  // The dedicated planner gets the contract from the <plans-flow> tail, so the
-  // seed only carries the item, the body and the save call. Native keeps the
-  // full prompt: it has no tail.
+  // The dedicated planner gets the contract from the persisted <plans-flow>
+  // message, so the seed only carries the item, the body and the save call.
+  // Native keeps the full prompt: it has no persisted role.
   const flow = await target.server.client.rpc(PlansRpc).getFlow({});
   const short = flow === "dedicated";
   const prompt = plan
@@ -51,7 +51,7 @@ export async function planWorkItem(input: {
         body,
       );
   // The repository, the initiative and the work map are per item: they belong
-  // in the seed (a user message), never in the constant <plans-flow> tail.
+  // in the seed (a user message), never in the persisted <plans-flow> role.
   const seed = `${planContext(
     {
       repo: directory,

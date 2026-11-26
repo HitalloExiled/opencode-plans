@@ -80,6 +80,11 @@ export type ReminderPatch = { text: string; at: number };
  * the core's own reminder lands). Only `agent === "planner"` reaches this
  * path (`applyContextLayers` in `index.ts`); the native `plan` agent keeps
  * getting its reminder from the core directly.
+ *
+ * The stale check covers `PLANNER_REMINDER` only: the core's own reminder
+ * (`PLAN_REMINDER`) is the core's business. Reacting to it here would race
+ * the core's reconciler — it would persist an `enter` in answer to our
+ * `leave`, and the loop would never settle.
  */
 export function planReminderPatch(
   messages: readonly ReminderMessage[],
@@ -87,7 +92,7 @@ export function planReminderPatch(
 ): ReminderPatch | undefined {
   const reminder = lastReminder(messages);
   const missing = agent === "planner" && reminder !== PLANNER_REMINDER;
-  const stale = agent !== "planner" && (reminder === PLAN_REMINDER || reminder === PLANNER_REMINDER);
+  const stale = agent !== "planner" && reminder === PLANNER_REMINDER;
   if (!missing && !stale) return undefined;
   const at = messages.at(-1)?.role === "user" ? messages.length - 1 : messages.length;
   return { text: missing ? PLANNER_REMINDER : leave, at };

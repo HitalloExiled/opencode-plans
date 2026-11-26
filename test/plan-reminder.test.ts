@@ -103,6 +103,18 @@ describe("planReminderPatch", () => {
     expect(planReminderPatch(messages, "plan")).toEqual({ text: leave, at: 1 });
   });
 
+  test("never touches the core's own reminder (anti ping-pong with the core reconciler)", () => {
+    // The native plan agent's reminder is the core's business: our hook must
+    // neither enter over it nor leave it, or the two reconcilers would race.
+    const messages = [user(PLAN_REMINDER), user("go")];
+    expect(planReminderPatch(messages, "plan")).toBeUndefined();
+    expect(planReminderPatch(messages, "build")).toBeUndefined();
+    expect(planReminderPatch(messages, "executor")).toBeUndefined();
+    // But the planner still enters over it: our bytes are different, and the
+    // core will persist its own `leave` for the native reminder separately.
+    expect(planReminderPatch(messages, "planner")?.text).toBe(PLANNER_REMINDER);
+  });
+
   test("does not repeat leave", () => {
     expect(planReminderPatch([user(leave), user("go")], "executor")).toBeUndefined();
   });
