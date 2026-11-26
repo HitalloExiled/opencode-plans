@@ -60,7 +60,7 @@ describe("plans-flow role as a persisted message — agent x flow matrix", () =>
       expect(role).toContain("Role: executor.");
       expect(reminder).toBeUndefined();
       expect(messages).toHaveLength(2);
-      expect(textOf(messages[0]!)).toBe(role);
+      expect(textOf(messages[0]!)).toBe(role!);
       expect(textOf(messages[1]!)).toBe("fix this");
     });
 
