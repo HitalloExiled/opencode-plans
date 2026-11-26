@@ -24,6 +24,7 @@ const item = (
   origin,
   createdAt: "",
   updatedAt: "",
+  blockedBy: [],
 });
 
 const group = (id: string, items: WorkItem[]): WorkGroup => ({ initiative: initiative(id), items });

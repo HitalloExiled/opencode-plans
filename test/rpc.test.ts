@@ -14,10 +14,17 @@ const dir = mkdtempSync(join(tmpdir(), "plans-rpc-"));
 process.env.PLANS_DB = join(dir, "plans.db");
 
 const { createRpcHandlers } = await import("../src/rpc");
-const { addWorkItemDep, createInitiative, createWorkItem, requireStore, savePlan } = await import("../src/store");
+const {
+  addWorkItemDep,
+  createInitiative,
+  createWorkItem,
+  requireStore,
+  savePlan,
+  setWorkItemStatus,
+} = await import("../src/store");
 const { bodyWithoutSteps } = await import("../src/plan-body");
 const { onPlanChange } = await import("../src/plan-events");
-const { saveTool, updateTool, getTool } = await import("../plans");
+const { saveTool, updateTool, getTool, linkTool } = await import("../plans");
 
 type SyntheticInput = {
   sessionID: string;
@@ -477,6 +484,8 @@ describe("work graph RPC", () => {
     const b = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "B" });
     if (!a.ok || !b.ok) throw new Error("items");
     addWorkItemDep(store.db, { itemID: b.item.id, blocksID: a.item.id });
+    // A is dropped, so B can be planned.
+    setWorkItemStatus(store.db, { id: a.item.id, status: "dropped" });
     const plan = savePlan(store.db, {
       body: "# B plan\n\n- [ ] one",
       projectID: "p1",
@@ -561,5 +570,71 @@ describe("setPlanWorkItem", () => {
     const clash = await h.setPlanWorkItem({ id: second.id, workItemID: saved.item.id });
     expect(clash.ok).toBe(false);
     expect((await h.getWorkItem({ id: saved.item.id }))?.plan?.id).toBe(first.id);
+  });
+});
+
+describe("planning gate (tool and RPC)", () => {
+  async function setupItems(repo = "/tmp/gate") {
+    const store = await requireStore();
+    const initiative = createInitiative(store.db, { name: "Gate", repos: [{ directory: repo }] });
+    if (!initiative.ok) throw new Error(initiative.error);
+    const dep = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "Dep" });
+    if (!dep.ok) throw new Error(dep.error);
+    const item = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "Item" });
+    if (!item.ok) throw new Error(item.error);
+    const added = addWorkItemDep(store.db, { itemID: item.item.id, blocksID: dep.item.id });
+    if (!added.ok) throw new Error(added.error);
+    return { store, item: item.item, dep: dep.item };
+  }
+
+  test("RPC save rejects a plan for an item with a pending dependency", async () => {
+    const { item } = await setupItems("/tmp/gate-save");
+    const result = await h.save({
+      title: "Item plan",
+      body: "# Item plan\n\n- [ ] one",
+      sessionID: "s1",
+      workItemID: item.id,
+    });
+    expect(result).toEqual({ ok: false, error: "depende de Dep, que ainda não foi mergeado" });
+  });
+
+  test("RPC save accepts the plan once the dependency is dropped", async () => {
+    const { store, item, dep } = await setupItems("/tmp/gate-save-2");
+    setWorkItemStatus(store.db, { id: dep.id, status: "dropped" });
+    const result = await h.save({
+      title: "Item plan",
+      body: "# Item plan\n\n- [ ] one",
+      sessionID: "s1",
+      workItemID: item.id,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  test("RPC setPlanWorkItem rejects the link while a dependency is pending", async () => {
+    const { store, item, dep } = await setupItems("/tmp/gate-link");
+    const plan = await makePlan("# Adopted\n\n- [ ] One\n");
+    const result = await h.setPlanWorkItem({ id: plan.id, workItemID: item.id });
+    expect(result).toEqual({ ok: false, error: "depende de Dep, que ainda não foi mergeado" });
+
+    setWorkItemStatus(store.db, { id: dep.id, status: "ready" });
+    setWorkItemStatus(store.db, { id: dep.id, status: "doing" });
+    setWorkItemStatus(store.db, { id: dep.id, status: "done" });
+    expect((await h.setPlanWorkItem({ id: plan.id, workItemID: item.id })).ok).toBe(true);
+  });
+
+  test("the save tool rejects the plan while a dependency is pending", async () => {
+    const { item } = await setupItems("/tmp/gate-tool-save");
+    const result = await saveTool(ctx as never).execute(
+      { title: "Item plan", body: "# Item plan\n\n- [ ] one", workItemID: item.id } as never,
+      { sessionID: "s1", messageID: "m1" } as never,
+    );
+    expect(result.content).toContain("depende de Dep, que ainda não foi mergeado");
+  });
+
+  test("the link tool rejects the link while a dependency is pending", async () => {
+    const { item } = await setupItems("/tmp/gate-tool-link");
+    const plan = await makePlan("# Adopted\n\n- [ ] One\n");
+    const result = await linkTool(ctx as never).execute({ id: plan.id, workItemID: item.id });
+    expect(result.content).toContain("depende de Dep, que ainda não foi mergeado");
   });
 });

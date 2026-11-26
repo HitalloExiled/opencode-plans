@@ -194,7 +194,7 @@ const initiativeError = (
   ...(extra.items !== undefined ? { items: extra.items } : {}),
 });
 
-const toWorkItem = (item: StoreWorkItemRow): WorkItem => ({
+const toWorkItem = (db: Db, item: StoreWorkItemRow): WorkItem => ({
   id: item.id,
   initiativeID: item.initiative_id,
   ...(item.repo_id ? { repoID: item.repo_id } : {}),
@@ -205,10 +205,14 @@ const toWorkItem = (item: StoreWorkItemRow): WorkItem => ({
   origin: item.origin,
   createdAt: item.created_at,
   updatedAt: item.updated_at,
+  blockedBy: workItemDeps(db, item.id).blockedBy.map((dep) => ({
+    title: dep.title,
+    status: dep.status,
+  })),
 });
 
-const toWorkItemFull = (item: StoreWorkItemRow): WorkItemDetail["item"] => ({
-  ...toWorkItem(item),
+const toWorkItemFull = (db: Db, item: StoreWorkItemRow): WorkItemDetail["item"] => ({
+  ...toWorkItem(db, item),
   body: item.body,
   ...(item.closed_at ? { closedAt: item.closed_at } : {}),
 });
@@ -529,7 +533,9 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         return [
           {
             initiative: toInitiative(resolved.initiative),
-            items: sortWorkItems(listInitiativeWorkItems(store.db, resolved.initiative.id)).map(toWorkItem),
+            items: sortWorkItems(listInitiativeWorkItems(store.db, resolved.initiative.id)).map((item) =>
+              toWorkItem(store.db, item),
+            ),
           },
         ];
       }
@@ -545,7 +551,10 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         .map((initiative) => ({ initiative, items: sortWorkItems(byProject.get(initiative.id) ?? []) }))
         .filter((group) => group.items.length > 0)
         .sort((a, b) => a.initiative.name.localeCompare(b.initiative.name))
-        .map((group) => ({ initiative: toInitiative(group.initiative), items: group.items.map(toWorkItem) }));
+        .map((group) => ({
+          initiative: toInitiative(group.initiative),
+          items: group.items.map((item) => toWorkItem(store.db, item)),
+        }));
     },
 
     getWorkItem: async (input) => {
@@ -559,13 +568,13 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       const plan = getPlanByWorkItem(store.db, item.id);
       const progress = plan ? planProgress(plan) : undefined;
       return {
-        item: toWorkItemFull(item),
+        item: toWorkItemFull(store.db, item),
         initiative: toInitiative(initiative),
         map: initiativeMap(store.db, item.initiative_id),
-        blockedBy: deps.blockedBy.map(toWorkItem),
-        blocks: deps.blocks.map(toWorkItem),
-        parent: parent ? toWorkItem(parent) : null,
-        children: workItemChildren(store.db, item.id).map(toWorkItem),
+        blockedBy: deps.blockedBy.map((dep) => toWorkItem(store.db, dep)),
+        blocks: deps.blocks.map((dep) => toWorkItem(store.db, dep)),
+        parent: parent ? toWorkItem(store.db, parent) : null,
+        children: workItemChildren(store.db, item.id).map((child) => toWorkItem(store.db, child)),
         mergePending: Boolean(
           store.db
             .prepare(
@@ -591,7 +600,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       const store = await requireStore();
       if (input.id) {
         const result = updateWorkItem(store.db, { id: input.id, title: input.title, body: input.body });
-        return result.ok ? { ok: true, item: toWorkItem(result.item) } : { ok: false, error: result.error };
+        return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
       }
       if (input.initiativeID) {
         const result = createWorkItem(store.db, {
@@ -602,7 +611,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         });
         if (!result.ok) return { ok: false, error: result.error };
         emitPlanChange({ sessionID: "" });
-        return { ok: true, item: toWorkItem(result.item) };
+        return { ok: true, item: toWorkItem(store.db, result.item) };
       }
       if (!input.directory) {
         return { ok: false, error: "iniciativa ou diretório é obrigatório para criar um work item" };
@@ -612,19 +621,19 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         title: input.title,
         body: input.body,
       });
-      return result.ok ? { ok: true, item: toWorkItem(result.item) } : { ok: false, error: result.error };
+      return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
     },
 
     setWorkItemStatus: async (input) => {
       const store = await requireStore();
       const result = setStatusRow(store.db, { id: input.id, status: input.status });
-      return result.ok ? { ok: true, item: toWorkItem(result.item) } : { ok: false, error: result.error };
+      return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
     },
 
     moveWorkItem: async (input) => {
       const store = await requireStore();
       const result = moveWorkItemRow(store.db, { id: input.id, direction: input.direction });
-      return result.ok ? { ok: true, item: toWorkItem(result.item) } : { ok: false, error: result.error };
+      return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
     },
 
     placeWorkItem: async (input) => {
@@ -634,7 +643,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         status: input.status,
         position: input.position,
       });
-      return result.ok ? { ok: true, item: toWorkItem(result.item) } : { ok: false, error: result.error };
+      return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
     },
 
     getWorkGraph: async (input) => {
@@ -698,7 +707,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
     setWorkItemRepo: async (input) => {
       const store = await requireStore();
       const result = setWorkItemRepoRow(store.db, { id: input.id, repoID: input.repoID });
-      return result.ok ? { ok: true, item: toWorkItem(result.item) } : { ok: false, error: result.error };
+      return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
     },
 
     ensureInitiativeRepo: async (input) => {

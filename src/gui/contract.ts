@@ -160,6 +160,9 @@ export const WORK_ITEM_TRANSITIONS: Record<WorkItemStatus, readonly WorkItemStat
   dropped: ["backlog", "ready"],
 };
 
+/** A dependency in the shape a gate or a tooltip needs: what to name and why. */
+export type WorkBlocker = { title: string; status: WorkItemStatus };
+
 export type WorkItem = {
   id: string;
   initiativeID: string;
@@ -171,6 +174,7 @@ export type WorkItem = {
   origin: WorkOrigin;
   createdAt: string;
   updatedAt: string;
+  blockedBy: readonly WorkBlocker[];
 };
 
 export type WorkGroup = {
@@ -189,7 +193,7 @@ export type WorkMapEntry = {
   title: string;
   status: WorkItemStatus;
   /** Items this one waits for. */
-  blockedBy: readonly { title: string; status: WorkItemStatus }[];
+  blockedBy: readonly WorkBlocker[];
 };
 
 export type WorkItemDetail = {
@@ -388,6 +392,8 @@ export const workStatusSchema = Schema.Union([
 
 export const workOriginSchema = Schema.Union([Schema.Literal("user"), Schema.Literal("agent")]);
 
+export const workBlockerSchema = Schema.Struct({ title: Schema.String, status: workStatusSchema });
+
 export const workItemSchema = Schema.Struct({
   id: Schema.String,
   initiativeID: Schema.String,
@@ -399,6 +405,7 @@ export const workItemSchema = Schema.Struct({
   origin: workOriginSchema,
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  blockedBy: Schema.Array(workBlockerSchema),
 });
 
 export const workGroupSchema = Schema.Struct({
@@ -421,7 +428,7 @@ export const workMapEntrySchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   status: workStatusSchema,
-  blockedBy: Schema.Array(Schema.Struct({ title: Schema.String, status: workStatusSchema })),
+  blockedBy: Schema.Array(workBlockerSchema),
 });
 
 export const workItemDetailSchema = Schema.Struct({

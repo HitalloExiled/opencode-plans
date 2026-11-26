@@ -4,6 +4,7 @@ import {
   GRAPH_PAD,
   isTerminalWorkStatus,
   layoutWorkGraph,
+  pendingDeps,
   wouldCreateCycle,
   type GraphNodeInput,
 } from "../src/work-graph";
@@ -100,5 +101,36 @@ describe("isTerminalWorkStatus", () => {
     for (const status of ["backlog", "ready", "doing", "blocked"] as const) {
       expect(isTerminalWorkStatus(status)).toBe(false);
     }
+  });
+});
+
+describe("pendingDeps", () => {
+  test("returns no pending deps when there are none", () => {
+    expect(pendingDeps({ blockedBy: [] })).toEqual([]);
+  });
+
+  test("lists every dependency that is not done or dropped", () => {
+    expect(
+      pendingDeps({
+        blockedBy: [
+          { title: "A", status: "ready" },
+          { title: "B", status: "doing" },
+          { title: "C", status: "blocked" },
+          { title: "D", status: "backlog" },
+        ],
+      }),
+    ).toEqual(["A", "B", "C", "D"]);
+  });
+
+  test("ignores dependencies that are done or dropped", () => {
+    expect(
+      pendingDeps({
+        blockedBy: [
+          { title: "A", status: "done" },
+          { title: "B", status: "dropped" },
+          { title: "C", status: "ready" },
+        ],
+      }),
+    ).toEqual(["C"]);
   });
 });

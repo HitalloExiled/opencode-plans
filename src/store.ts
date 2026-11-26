@@ -741,6 +741,12 @@ export function setPlanWorkItem(db: Db, input: SetPlanWorkItemInput): Ok | Write
     if (!getWorkItem(db, input.workItemID)) {
       return { ok: false, error: `work item não encontrado: ${input.workItemID}` };
     }
+    // The item builds on top of its dependencies: linking a plan waits for them
+    // to be merged (or dropped).
+    const pending = pendingWorkItemDeps(db, input.workItemID);
+    if (pending.length > 0) {
+      return { ok: false, error: `depende de ${pending.map((dep) => dep.title).join(", ")}, que ainda não foi mergeado` };
+    }
     const linked = db.prepare("SELECT id FROM plans WHERE work_item_id = ?").get(input.workItemID) as
       | { id?: string }
       | undefined;
@@ -884,6 +890,15 @@ export function savePlan(db: Db, input: SavePlanInput): SaveOk | WriteError {
   const workItemID = input.workItemID === undefined ? (existing?.work_item_id ?? null) : input.workItemID;
   if (workItemID !== null) {
     if (!getWorkItem(db, workItemID)) return { ok: false, error: `work item não encontrado: ${workItemID}` };
+    // An item is planned only after its dependencies are merged or dropped:
+    // it builds on top of that work. A body edit keeps the link without
+    // re-planning, so the gate runs only on an explicit workItemID.
+    if (input.workItemID !== undefined && input.workItemID !== null) {
+      const pending = pendingWorkItemDeps(db, workItemID);
+      if (pending.length > 0) {
+        return { ok: false, error: `depende de ${pending.map((dep) => dep.title).join(", ")}, que ainda não foi mergeado` };
+      }
+    }
     const linked = db.prepare("SELECT id FROM plans WHERE work_item_id = ?").get(workItemID) as
       | { id?: string }
       | undefined;
@@ -1803,6 +1818,16 @@ export function workItemDeps(db: Db, itemID: string): WorkItemDeps {
     )
     .all(itemID) as WorkItemRow[];
   return { blockedBy, blocks };
+}
+
+/**
+ * Dependencies that still gate an item: not done and not dropped. The item
+ * builds on top of that work, so it cannot be planned before they are merged.
+ */
+export function pendingWorkItemDeps(db: Db, itemID: string): WorkItemRow[] {
+  return workItemDeps(db, itemID).blockedBy.filter(
+    (dep) => dep.status !== "done" && dep.status !== "dropped",
+  );
 }
 
 /** Every card of an initiative with its blockers, for the planner's overview. */

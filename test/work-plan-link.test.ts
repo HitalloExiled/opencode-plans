@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
+  addWorkItemDep,
   createInitiative,
   createWorkItem,
   getPlan,
@@ -11,6 +12,8 @@ import {
   savePlan,
   SCHEMA_VERSION,
   schemaVersion,
+  setPlanWorkItem,
+  setWorkItemStatus,
   type Db,
 } from "../src/store";
 
@@ -185,5 +188,123 @@ describe("plan <-> work item link", () => {
         .run(id);
     insert("p2");
     expect(() => insert("p3")).toThrow();
+  });
+});
+
+describe("planning gate: pending dependencies", () => {
+  function setupWithDep() {
+    const db = open();
+    const project = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    if (!project.ok) throw new Error(project.error);
+    const dep = createWorkItem(db, { initiativeID: project.initiative.id, title: "Dep" });
+    if (!dep.ok) throw new Error(dep.error);
+    const item = createWorkItem(db, { initiativeID: project.initiative.id, title: "Item" });
+    if (!item.ok) throw new Error(item.error);
+    const added = addWorkItemDep(db, { itemID: item.item.id, blocksID: dep.item.id });
+    if (!added.ok) throw new Error(added.error);
+    return { db, item: item.item, dep: dep.item };
+  }
+
+  const save = (db: Db, itemID: string, extra: Record<string, unknown> = {}) =>
+    savePlan(db, {
+      title: "The plan",
+      body: "# The plan\n\n- [ ] do it",
+      projectID: "opencode-1",
+      projectDirectory: "/work/app",
+      sessionID: "session-1",
+      workItemID: itemID,
+      ...extra,
+    });
+
+  test("savePlan rejects an item whose dependency is not done or dropped", () => {
+    const { db, item } = setupWithDep();
+    expect(save(db, item.id)).toEqual({
+      ok: false,
+      error: "depende de Dep, que ainda não foi mergeado",
+    });
+  });
+
+  test("savePlan accepts the item once the dependency is done or dropped", () => {
+    const { db, item, dep } = setupWithDep();
+    setWorkItemStatus(db, { id: dep.id, status: "dropped" });
+    expect(save(db, item.id).ok).toBe(true);
+
+    const fresh = setupWithDep();
+    setWorkItemStatus(fresh.db, { id: fresh.dep.id, status: "ready" });
+    setWorkItemStatus(fresh.db, { id: fresh.dep.id, status: "doing" });
+    setWorkItemStatus(fresh.db, { id: fresh.dep.id, status: "done" });
+    expect(save(fresh.db, fresh.item.id).ok).toBe(true);
+  });
+
+  test("savePlan accepts a body edit of a linked plan without re-checking deps", () => {
+    const { db, item, dep } = setupWithDep();
+    setWorkItemStatus(db, { id: dep.id, status: "ready" });
+    setWorkItemStatus(db, { id: dep.id, status: "doing" });
+    setWorkItemStatus(db, { id: dep.id, status: "done" });
+    const saved = save(db, item.id);
+    if (!saved.ok) throw new Error(saved.error);
+
+    // The dependency moves back, but the edit keeps the link and does not
+    // re-plan the item.
+    setWorkItemStatus(db, { id: dep.id, status: "ready" });
+    const edited = save(db, item.id, {
+      id: saved.plan.id,
+      title: "Edited",
+      body: "# Edited\n\n- [ ] do it",
+      workItemID: undefined,
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    expect(edited.plan.work_item_id).toBe(item.id);
+  });
+
+  test("setPlanWorkItem rejects linking an item with a pending dependency", () => {
+    const { db, item } = setupWithDep();
+    const plan = savePlan(db, {
+      title: "The plan",
+      body: "# The plan\n\n- [ ] do it",
+      projectID: "opencode-1",
+      projectDirectory: "/work/app",
+      sessionID: "session-1",
+    });
+    if (!plan.ok) throw new Error(plan.error);
+    expect(setPlanWorkItem(db, { id: plan.plan.id, workItemID: item.id })).toEqual({
+      ok: false,
+      error: "depende de Dep, que ainda não foi mergeado",
+    });
+  });
+
+  test("setPlanWorkItem links when the dependency is done or dropped", () => {
+    const { db, item, dep } = setupWithDep();
+    setWorkItemStatus(db, { id: dep.id, status: "ready" });
+    setWorkItemStatus(db, { id: dep.id, status: "doing" });
+    setWorkItemStatus(db, { id: dep.id, status: "done" });
+    const plan = savePlan(db, {
+      title: "The plan",
+      body: "# The plan\n\n- [ ] do it",
+      projectID: "opencode-1",
+      projectDirectory: "/work/app",
+      sessionID: "session-1",
+    });
+    if (!plan.ok) throw new Error(plan.error);
+    expect(setPlanWorkItem(db, { id: plan.plan.id, workItemID: item.id })).toEqual({ ok: true });
+    expect(getPlanByWorkItem(db, item.id)?.id).toBe(plan.plan.id);
+  });
+
+  test("setPlanWorkItem unlinks regardless of pending dependencies", () => {
+    const { db, item, dep } = setupWithDep();
+    setWorkItemStatus(db, { id: dep.id, status: "ready" });
+    setWorkItemStatus(db, { id: dep.id, status: "doing" });
+    setWorkItemStatus(db, { id: dep.id, status: "done" });
+    const plan = savePlan(db, {
+      title: "The plan",
+      body: "# The plan\n\n- [ ] do it",
+      projectID: "opencode-1",
+      projectDirectory: "/work/app",
+      sessionID: "session-1",
+      workItemID: item.id,
+    });
+    if (!plan.ok) throw new Error(plan.error);
+    expect(setPlanWorkItem(db, { id: plan.plan.id, workItemID: null })).toEqual({ ok: true });
   });
 });

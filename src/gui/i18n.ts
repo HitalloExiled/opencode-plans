@@ -201,6 +201,7 @@ const EN = {
   "work.hier.error": "Could not change the parent.",
   "work.card.plan": "Plan the item",
   "work.card.execute": "Execute the plan",
+  "work.plan.blocked": "Depends on {0}, which is not merged yet",
   "work.plan": "Plan",
   "work.plan.title": "Plan: {0}",
   "work.plan.prompt":
@@ -555,6 +556,7 @@ const PT: Record<keyof typeof EN, string> = {
   "work.hier.error": "Não foi possível alterar o pai.",
   "work.card.plan": "Planejar o item",
   "work.card.execute": "Executar o plano",
+  "work.plan.blocked": "Depende de {0}, que ainda não foi mergeado",
   "work.plan": "Planejar",
   "work.plan.title": "Planejar: {0}",
   "work.plan.prompt":

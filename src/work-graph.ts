@@ -43,6 +43,14 @@ export function isTerminalWorkStatus(status: string): boolean {
   return status === "done" || status === "dropped";
 }
 
+/**
+ * Titles of the dependencies that still gate an item: anything not done or
+ * dropped. Planning an item waits for these; the tooltip names them.
+ */
+export function pendingDeps(item: { blockedBy: readonly { title: string; status: string }[] }): string[] {
+  return item.blockedBy.filter((dep) => !isTerminalWorkStatus(dep.status)).map((dep) => dep.title);
+}
+
 function orderNodes(nodes: readonly GraphNodeInput[]): GraphNodeInput[] {
   return [...nodes].sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;

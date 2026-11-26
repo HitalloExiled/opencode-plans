@@ -20,6 +20,7 @@ import {
   GRAPH_PAD,
   isTerminalWorkStatus,
   layoutWorkGraph,
+  pendingDeps,
   wouldCreateCycle,
   type GraphPlacement,
 } from "../work-graph";
@@ -111,6 +112,20 @@ export function WorkGraph(props: {
   });
 
   const nodeTitle = (id: string): string => graph()?.nodes.find((node) => node.id === id)?.title ?? id;
+
+  /** The explicit dependencies of a node that are not done or dropped. */
+  const pendingDepsOf = (nodeID: string): string[] => {
+    const current = graph();
+    if (!current) return [];
+    return pendingDeps({
+      blockedBy: current.edges
+        .filter((edge) => edge.itemID === nodeID && edge.kind === "explicit")
+        .map((edge) => {
+          const dep = current.nodes.find((node) => node.id === edge.blocksID);
+          return { title: dep?.title ?? edge.blocksID, status: dep?.status ?? "ready" };
+        }),
+    });
+  };
 
   const fail = (title: string, description?: string | undefined) => {
     ctx.toast.show({
@@ -457,8 +472,24 @@ export function WorkGraph(props: {
                       </Show>
                     </svg>
                     <For each={current().nodes}>
-                      {(node) => (
-                        <Show when={placements().get(node.id)}>
+                      {(node) => {
+                        const hasPlan = props.hasPlan?.(node.id);
+                        const pending = pendingDepsOf(node.id);
+                        const planBlocked = !hasPlan && pending.length > 0;
+                        const action = (
+                          <ctx.ui.IconButton
+                            class={hasPlan ? "play-icon" : undefined}
+                            icon={hasPlan ? "fill-triangle-down" : "brain"}
+                            label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
+                            disabled={planBlocked}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              props.onAction?.(node.id);
+                            }}
+                          />
+                        );
+                        return (
+                          <Show when={placements().get(node.id)}>
                           {(placement) => (
                             <div
                               class="work-graph-node"
@@ -487,15 +518,11 @@ export function WorkGraph(props: {
                                     <Show
                                       when={props.isRunning?.(node.id)}
                                       fallback={
-                                        <ctx.ui.IconButton
-                                          class={props.hasPlan?.(node.id) ? "play-icon" : undefined}
-                                          icon={props.hasPlan?.(node.id) ? "fill-triangle-down" : "brain"}
-                                          label={t(props.hasPlan?.(node.id) ? "work.card.execute" : "work.card.plan")}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            props.onAction?.(node.id);
-                                          }}
-                                        />
+                                        planBlocked ? (
+                                          <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
+                                            {action}
+                                          </ctx.ui.Tooltip>
+                                        ) : action
                                       }
                                     >
                                       <StatusChip tone="info" label={t("run.item.running")} />
@@ -532,7 +559,8 @@ export function WorkGraph(props: {
                             </div>
                           )}
                         </Show>
-                      )}
+                      );
+                      }}
                     </For>
                   </div>
                   <div class="work-graph-legend">

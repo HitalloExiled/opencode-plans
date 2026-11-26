@@ -16,6 +16,7 @@ import {
   initSchema,
   savePlan,
   setWorkItemParent,
+  setWorkItemStatus,
   setRunStatus,
   type Db,
 } from "../src/store";
@@ -63,6 +64,8 @@ describe("deleteWorkItem", () => {
       parent.id,
       other.id,
     );
+    // The dependency is not blocking: dropped.
+    setWorkItemStatus(db, { id: other.id, status: "dropped" });
     const saved = plan(parent.id);
 
     expect(deleteWorkItem(db, parent.id).ok).toBe(true);
@@ -98,6 +101,8 @@ describe("deleteInitiative", () => {
       first.id,
       second.id,
     );
+    // The dependency is not blocking: dropped.
+    setWorkItemStatus(db, { id: second.id, status: "dropped" });
     const saved = plan(first.id);
 
     const run = createRun(db, { initiativeID, baseRef: "main" });
