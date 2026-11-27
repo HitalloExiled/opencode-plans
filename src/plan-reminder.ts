@@ -16,7 +16,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** Where Plan writes when the user asks for a plan file (core uses `Global.home`). */
-export const PLAN_DIR = join(process.env.OPENCODE_TEST_HOME ?? homedir(), ".opencode", "plan");
+// The GUI also evaluates this module in the browser, where `process` is not
+// defined; the dir is only used server-side, so guard the Node globals.
+export const PLAN_DIR =
+  typeof process !== "undefined"
+    ? join(process.env.OPENCODE_TEST_HOME ?? homedir(), ".opencode", "plan")
+    : ".opencode/plan";
 
 /** Verbatim from `packages/core/src/plugin/plan.ts`. */
 export const enter = (directory: string) => `<system-reminder>
