@@ -1274,13 +1274,13 @@ export function WorkBody(props: {
                                 {(item) => {
                                   const hasPlan = plansByItem().get(item.id);
                                   const pending = pendingDeps(item);
-                                  const planBlocked = !hasPlan && pending.length > 0;
+                                  const actionBlocked = pending.length > 0;
                                   const action = (
                                     <ctx.ui.IconButton
                                       class={hasPlan ? "play-icon" : undefined}
                                       icon={hasPlan ? "fill-triangle-down" : "brain"}
                                       label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
-                                      disabled={planning() || planBlocked}
+                                      disabled={planning() || actionBlocked}
                                       onClick={(event) => {
                                         event.stopPropagation();
                                         cardAction(item.id);
@@ -1322,7 +1322,7 @@ export function WorkBody(props: {
                                         <Show
                                           when={executingItem(item.id)}
                                           fallback={
-                                            planBlocked ? (
+                                            actionBlocked ? (
                                               <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
                                                 {action}
                                               </ctx.ui.Tooltip>
@@ -1396,13 +1396,13 @@ export function WorkBody(props: {
                             {(entry, index) => {
                               const hasPlan = plansByItem().get(entry.item.id);
                               const pending = pendingDeps(entry.item);
-                              const planBlocked = !hasPlan && pending.length > 0;
+                              const actionBlocked = pending.length > 0;
                               const action = (
                                 <ctx.ui.IconButton
                                   class={hasPlan ? "play-icon" : undefined}
                                   icon={hasPlan ? "fill-triangle-down" : "brain"}
                                   label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
-                                  disabled={planning() || planBlocked}
+                                  disabled={planning() || actionBlocked}
                                   onClick={(event) => {
                                     event.stopPropagation();
                                     cardAction(entry.item.id);
@@ -1449,7 +1449,7 @@ export function WorkBody(props: {
                                     <Show
                                       when={executingItem(entry.item.id)}
                                       fallback={
-                                        planBlocked ? (
+                                        actionBlocked ? (
                                           <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
                                             {action}
                                           </ctx.ui.Tooltip>
@@ -1661,21 +1661,27 @@ export function WorkBody(props: {
                     when={activePlan()}
                     fallback={<span class="work-run-hint">{t("work.execute.planFirst")}</span>}
                   >
-                    {(plan) => (
-                      <ctx.ui.Button
-                        size="small"
-                        variant="contrast"
-                        class={isExecuting(plan()) ? "" : "play-icon"}
-                        icon={isExecuting(plan()) ? undefined : "fill-triangle-down"}
-                        disabled={runDisabled(plan())}
-                        onClick={() => void toggleRun(plan())}
-                      >
-                        <Show when={isExecuting(plan())}>
-                          <span class="work-pause-icon" />
-                        </Show>
-                        {isExecuting(plan()) ? t("pause") : t("execute")}
-                      </ctx.ui.Button>
-                    )}
+                    {(plan) => {
+                      const pending = pendingDeps(current().item);
+                      const button = (
+                        <ctx.ui.Button
+                          size="small"
+                          variant="contrast"
+                          class={isExecuting(plan()) ? "" : "play-icon"}
+                          icon={isExecuting(plan()) ? undefined : "fill-triangle-down"}
+                          disabled={runDisabled(plan()) || (!isExecuting(plan()) && pending.length > 0)}
+                          onClick={() => void toggleRun(plan())}
+                        >
+                          <Show when={isExecuting(plan())}>
+                            <span class="work-pause-icon" />
+                          </Show>
+                          {isExecuting(plan()) ? t("pause") : t("execute")}
+                        </ctx.ui.Button>
+                      );
+                      return pending.length > 0 && !isExecuting(plan()) ? (
+                        <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>{button}</ctx.ui.Tooltip>
+                      ) : button;
+                    }}
                   </Show>
                   <Show when={pendingDeps(current().item).length > 0}>
                     <ctx.ui.Tooltip value={t("work.plan.blocked", pendingDeps(current().item).join(", "))}>

@@ -475,13 +475,13 @@ export function WorkGraph(props: {
                       {(node) => {
                         const hasPlan = props.hasPlan?.(node.id);
                         const pending = pendingDepsOf(node.id);
-                        const planBlocked = !hasPlan && pending.length > 0;
+                        const actionBlocked = pending.length > 0;
                         const action = (
                           <ctx.ui.IconButton
                             class={hasPlan ? "play-icon" : undefined}
                             icon={hasPlan ? "fill-triangle-down" : "brain"}
                             label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
-                            disabled={planBlocked}
+                            disabled={actionBlocked}
                             onClick={(event) => {
                               event.stopPropagation();
                               props.onAction?.(node.id);
@@ -518,7 +518,7 @@ export function WorkGraph(props: {
                                     <Show
                                       when={props.isRunning?.(node.id)}
                                       fallback={
-                                        planBlocked ? (
+                                        actionBlocked ? (
                                           <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
                                             {action}
                                           </ctx.ui.Tooltip>
