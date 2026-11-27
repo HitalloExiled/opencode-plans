@@ -239,6 +239,30 @@ const EN = {
   "work.replan.title": "Replan: {0}",
   "work.replan.prompt":
     'Replan the work item "{0}" (id: {1}).\n\nThe plan "{3}" (id: {2}) already exists: read it with plans.get, adjust how to build it (the body below is the need, not the implementation) and save the SAME plan with plans.save({ id: "{2}"; workItemID: "{1}" }). Do not create another plan; an item has one. If the plan was done, the new body reopens it as active.\n\n---\n{4}\n---\n\nDo not implement anything in this session.',
+  "work.ai.create.title": "Create item with AI",
+  "work.ai.edit.title": "Edit item with AI",
+  "work.ai.create.button": "Create with AI",
+  "work.ai.edit.button": "Edit with AI",
+  "work.ai.create.dialog.title": "Create item with AI",
+  "work.ai.edit.dialog.title": "Edit item with AI",
+  "work.ai.dialog.hint":
+    "The session opens in the chosen OpenCode project. The agent creates or edits the item with the work tools; you describe what you need.",
+  "work.ai.create.prompt":
+    'Create a work item in the initiative (id: {0}).\n\nAsk the user for a short title and the need (what needs to exist, why, and what counts as done). The need is not a plan: no steps, the plan decides how.\n\nWhen you have the title and the need, create the item with work.save({ initiativeID: "{0}", title: "...", body: "..." }). Do not implement anything in this session.',
+  "work.ai.create.promptShort":
+    'Create a work item in the initiative (id: {0}): ask the user for the title and the need, then create it with work.save({ initiativeID: "{0}" }).',
+  "work.ai.edit.prompt":
+    'Edit the work item "{0}" (id: {1}).\n\nAsk the user what to change. The current state is in the context above. Update the item with work.update({ id: "{1}" }), passing only the fields that change.\n\nDo not implement anything in this session.',
+  "work.ai.edit.promptShort":
+    'Edit the work item "{0}" (id: {1}): ask the user what to change, then update it with work.update({ id: "{1}" }).',
+  "work.ai.context.item": 'Item: "{0}" (id: {1})',
+  "work.ai.context.status": "Status: {0}",
+  "work.ai.context.blockedBy": "Blocked by: {0}",
+  "work.ai.context.body": "Body:",
+  "work.ai.context.initiativeID": "Initiative ID: {0}",
+  "work.ai.context.read":
+    "The context may be stale; check the repository (AGENTS.md, README) when it helps.",
+  "work.ai.error": "Could not open the AI session.",
   "work.plan.section": "Plan",
   "work.plan.none": "No plan yet. Use Plan to decide how.",
   "work.plan.progress": "{0}/{1} steps",
@@ -583,6 +607,30 @@ const PT: Record<keyof typeof EN, string> = {
   "work.replan.title": "Replanejar: {0}",
   "work.replan.prompt":
     'Replaneje o work item "{0}" (id: {1}).\n\nO plano "{3}" (id: {2}) já existe: leia-o com plans.get, ajuste o como (o corpo abaixo é a necessidade, não a implementação) e salve o MESMO plano com plans.save({ id: "{2}"; workItemID: "{1}" }). Não crie outro plano; um item tem um plano só. Se o plano estava concluído, o novo corpo o reabre como ativo.\n\n---\n{4}\n---\n\nNão implemente nada nesta sessão.',
+  "work.ai.create.title": "Criar item com IA",
+  "work.ai.edit.title": "Editar item com IA",
+  "work.ai.create.button": "Criar com IA",
+  "work.ai.edit.button": "Editar com IA",
+  "work.ai.create.dialog.title": "Criar item com IA",
+  "work.ai.edit.dialog.title": "Editar item com IA",
+  "work.ai.dialog.hint":
+    "A sessão abre no projeto do OpenCode escolhido. O agente cria ou edita o item com as ferramentas de trabalho; você descreve o que precisa.",
+  "work.ai.create.prompt":
+    'Crie um work item na iniciativa (id: {0}).\n\nPergunte ao usuário por um título curto e a necessidade (o que precisa existir, por quê e o que conta como resolvido). A necessidade não é um plano: sem passos, o plano decide o como.\n\nQuando tiver o título e a necessidade, crie o item com work.save({ initiativeID: "{0}", title: "...", body: "..." }). Não implemente nada nesta sessão.',
+  "work.ai.create.promptShort":
+    'Crie um work item na iniciativa (id: {0}): pergunte ao usuário pelo título e a necessidade, então crie com work.save({ initiativeID: "{0}" }).',
+  "work.ai.edit.prompt":
+    'Edite o work item "{0}" (id: {1}).\n\nPergunte ao usuário o que mudar. O estado atual está no contexto acima. Atualize o item com work.update({ id: "{1}" }), passando apenas os campos que mudam.\n\nNão implemente nada nesta sessão.',
+  "work.ai.edit.promptShort":
+    'Edite o work item "{0}" (id: {1}): pergunte ao usuário o que mudar, então atualize com work.update({ id: "{1}" }).',
+  "work.ai.context.item": 'Item: "{0}" (id: {1})',
+  "work.ai.context.status": "Status: {0}",
+  "work.ai.context.blockedBy": "Bloqueado por: {0}",
+  "work.ai.context.body": "Necessidade:",
+  "work.ai.context.initiativeID": "ID da iniciativa: {0}",
+  "work.ai.context.read":
+    "O contexto pode estar desatualizado; consulte o repositório (AGENTS.md, README) quando for útil.",
+  "work.ai.error": "Não foi possível abrir a sessão de IA.",
   "work.plan.section": "Plano",
   "work.plan.context.title": "## Contexto",
   "work.plan.context.repo": "Repositório: {0}",

@@ -1,0 +1,22 @@
+.work-item-ai-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(70vh, 560px);
+  pointer-events: auto;
+}
+
+.work-item-ai-dialog-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v2-text-text-base);
+  overflow-wrap: anywhere;
+}
+
+.work-item-ai-dialog-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--v2-text-text-muted);
+}

@@ -25,7 +25,11 @@ export type PlanContextInput = {
   map: readonly WorkMapEntry[];
 };
 
-export function planContext(input: PlanContextInput, t: Translate): string {
+/**
+ * The initiative part of a session context: repository, initiative, overview
+ * and the work map. Shared by the planning context and the work-item context.
+ */
+export function initiativeContextLines(input: PlanContextInput, t: Translate): string[] {
   const lines: string[] = [t("work.plan.context.title")];
   if (input.repo) lines.push(t("work.plan.context.repo", input.repo));
   lines.push(t("work.plan.context.initiative", input.initiative.name));
@@ -42,6 +46,11 @@ export function planContext(input: PlanContextInput, t: Translate): string {
   );
   if (map) lines.push("", t("work.plan.context.map", input.map.length), "", map);
 
+  return lines;
+}
+
+export function planContext(input: PlanContextInput, t: Translate): string {
+  const lines = initiativeContextLines(input, t);
   lines.push("", t("work.plan.context.read"), t("work.plan.context.touches"));
   return lines.join("\n");
 }

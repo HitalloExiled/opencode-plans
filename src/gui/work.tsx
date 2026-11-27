@@ -43,6 +43,7 @@ import { openPlanDialog } from "./plan-dialog";
 import { openInitiativeDialog } from "./initiative-dialog";
 import { WorkGraph } from "./graph";
 import { openWorkItemDialog } from "./work-item-dialog";
+import { openWorkItemAiDialog } from "./work-item-ai-dialog";
 import { closePlansOverlay, consumePendingWorkItem } from "./overlay-state";
 import { openSessionTab } from "./session-open";
 import workCss from "./work.scss?inline";
@@ -533,6 +534,17 @@ export function WorkBody(props: {
     setEditing(true);
   };
 
+  const openAiEdit = (current: WorkItemDetail) => {
+    openWorkItemAiDialog({
+      ctx,
+      server: props.target().server,
+      initiative: current.initiative,
+      map: current.map,
+      item: current.item,
+      action: "edit",
+    });
+  };
+
   const saveEdit = () => {
     const id = selectedID();
     if (!id) return;
@@ -600,10 +612,18 @@ export function WorkBody(props: {
   const openNewItem = () => {
     const initiative = selectedInitiative();
     if (!initiative) return;
+    const group = groups().find((entry) => entry.initiative.id === initiative.id);
+    const map = group?.items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      status: item.status,
+      blockedBy: item.blockedBy,
+    })) ?? [];
     openWorkItemDialog({
       ctx,
       server: props.target().server,
       initiative,
+      map,
       onCreated: () => setReload((n) => n + 1),
     });
   };
@@ -1955,6 +1975,9 @@ export function WorkBody(props: {
                     <div class="work-editor-actions">
                       <ctx.ui.Button size="small" variant="ghost" onClick={() => setEditing(false)}>
                         {t("cancel")}
+                      </ctx.ui.Button>
+                      <ctx.ui.Button size="small" variant="neutral" icon="models" onClick={() => openAiEdit(current())}>
+                        {t("work.ai.edit.button")}
                       </ctx.ui.Button>
                       <ctx.ui.Button
                         size="small"
