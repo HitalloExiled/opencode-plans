@@ -165,6 +165,12 @@ export function executionFor(ctx: Context, target: ExecutionTarget): ExecutionHa
             sessionID: target.sessionID,
             agent: pauseAgent(flow),
           });
+          // A plan the executor marked running goes back to active when paused, so it can be resumed.
+          if (plan.status === "running") {
+            await target.client.rpc(PlansRpc)
+              .update({ id: plan.id, status: "active", silent: true })
+              .catch(() => undefined);
+          }
           if (!interrupted.interrupted) store.set(EXECUTION_INITIAL);
           notify(t("toast.pausing"), "success");
         } catch (error) {

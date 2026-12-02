@@ -146,6 +146,9 @@ describe("plans-flow extension", () => {
     expect(EXECUTOR_FLOW).toContain("plans.get");
     expect(EXECUTOR_FLOW).toContain("doing");
     expect(EXECUTOR_FLOW).toContain("done");
+    // The executor marks the plan running before the first step, for visual feedback only.
+    expect(EXECUTOR_FLOW).toContain("status: running");
+    expect(EXECUTOR_FLOW).toContain("visual feedback");
     // The short dedicated prompt relies on the tail for these rules.
     expect(EXECUTOR_FLOW).toContain("source of truth");
     expect(EXECUTOR_FLOW).toContain("do not replan");

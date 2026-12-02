@@ -49,7 +49,7 @@ function fail(error: string): ToolResult {
   return { content: `❌ ${error}`, metadata: { rejected: true } };
 }
 
-const STATUS = z.enum(["active", "done", "archived", "superseded"]);
+const STATUS = z.enum(["active", "running", "done", "archived", "superseded"]);
 
 function projectID(ctx: Ctx): string {
   return String(ctx.location.project.id);

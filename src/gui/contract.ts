@@ -14,7 +14,7 @@ import { Schema } from "effect";
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-export type PlanStatus = "active" | "done" | "archived" | "superseded";
+export type PlanStatus = "active" | "running" | "done" | "archived" | "superseded";
 export type StepStatus = "todo" | "doing" | "done";
 export type PlanScope = "session" | "project" | "all";
 export type PlanFlow = "native" | "dedicated";
@@ -254,6 +254,7 @@ const optNum = Schema.optional(Schema.Number);
 
 export const planStatusSchema = Schema.Union([
   Schema.Literal("active"),
+  Schema.Literal("running"),
   Schema.Literal("done"),
   Schema.Literal("archived"),
   Schema.Literal("superseded"),
@@ -588,6 +589,7 @@ export const updateInputSchema = Schema.Struct({
   body: optString,
   sessionID: optString,
   locale: optString,
+  silent: Schema.optional(Schema.Boolean),
 });
 
 export const executionBeginInputSchema = Schema.Struct({

@@ -519,7 +519,7 @@ export async function requireStore(): Promise<Store> {
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-export type PlanStatus = "active" | "done" | "archived" | "superseded";
+export type PlanStatus = "active" | "running" | "done" | "archived" | "superseded";
 export type StepStatus = "todo" | "doing" | "done";
 
 export type PlanRow = {
@@ -602,13 +602,15 @@ export function extractTitle(body: string, fallback = "Plan"): string {
 
 /**
  * A plan with no steps is active; a plan whose steps are all done is done.
- * Explicit terminal states (`archived`, `superseded`) are never overwritten
- * by the checklist.
+ * `running` (set by the executor while it works the plan) is preserved by the
+ * checklist and only transitions to `done` once every step is done. Explicit
+ * terminal states (`archived`, `superseded`) are never overwritten by the
+ * checklist.
  */
 export function deriveStatus(steps: readonly { status: StepStatus }[], current: PlanStatus = "active"): PlanStatus {
   if (current === "archived" || current === "superseded") return current;
   if (steps.length > 0 && steps.every((step) => step.status === "done")) return "done";
-  return "active";
+  return current === "running" ? "running" : "active";
 }
 
 /** Preserve `done`/`doing` when a plan body is saved again. */
@@ -675,8 +677,13 @@ function filterClause(opts: ListOptions): { where: string; params: unknown[] } {
     params.push(opts.sessionID);
   }
   if (opts.status && opts.status !== "all") {
-    clauses.push("status = ?");
-    params.push(opts.status);
+    if (opts.status === "active") {
+      // An executing plan is still an active one, so the default list keeps it visible.
+      clauses.push("status IN ('active', 'running')");
+    } else {
+      clauses.push("status = ?");
+      params.push(opts.status);
+    }
   }
   return { where: clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "", params };
 }

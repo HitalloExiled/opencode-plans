@@ -266,7 +266,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
   });
 
   const statusTone = (status: PlanStatus): ChipTone =>
-    status === "active"
+    status === "active" || status === "running"
       ? "info"
       : status === "done"
         ? "success"
@@ -274,7 +274,8 @@ export function PlansBody(props: { target: () => PlansTarget }) {
           ? "warning"
           : "neutral";
 
-  const isExecuting = (plan: Plan): boolean => execution(plan).isExecuting(plan);
+  const isExecuting = (plan: Plan): boolean =>
+    execution(plan).isExecuting(plan) || plan.status === "running";
 
   const runDisabled = (plan: Plan): boolean =>
     saving() || (!isExecuting(plan) && (plan.steps.length === 0 || execution(plan).busy()));
@@ -517,6 +518,19 @@ export function PlansBody(props: { target: () => PlansTarget }) {
       ctx.toast.show({ title: t("toast.idCopied"), variant: "success" });
     } catch (cause) {
       showError(t("toast.copyError"), cause);
+    }
+  };
+
+  const copyStepID = async (id: string) => {
+    try {
+      await ctx.system.copy(id);
+      ctx.toast.show({ title: t("toast.stepIdCopied"), variant: "success" });
+    } catch (cause) {
+      ctx.toast.show({
+        title: t("toast.stepIdCopyError"),
+        description: errorMessage(cause),
+        variant: "error",
+      });
     }
   };
 
@@ -806,7 +820,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                     </div>
                   </Show>
                   <div class="plan-progress-row">
-                    <Show when={plan.status === "active"}>
+                    <Show when={plan.status === "active" || plan.status === "running"}>
                       <ctx.ui.Tooltip value={isExecuting(plan) ? t("pause") : t("execute")}>
                         <button
                           type="button"
@@ -1114,7 +1128,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
             </div>
 
             <div class="plan-actions">
-              <Show when={plan().status === "active"}>
+              <Show when={plan().status === "active" || plan().status === "running"}>
                 <ctx.ui.Button
                   size="small"
                   variant="ghost"
@@ -1129,7 +1143,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                   {isExecuting(plan()) ? t("pause") : t("execute")}
                 </ctx.ui.Button>
               </Show>
-              <Show when={plan().status === "active"}>
+              <Show when={plan().status === "active" || plan().status === "running"}>
                 <ctx.ui.Button
                   size="small"
                   variant="contrast"
@@ -1246,16 +1260,24 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                             )}
                           </For>
                         </div>
-                        <span
-                          class="plan-step-text"
-                          title={step.text}
-                          classList={{
-                            "plan-step-done": step.status === "done",
-                            "plan-step-doing": step.status === "doing",
-                          }}
-                        >
-                          {step.text}
-                        </span>
+                        <div class="plan-step-body">
+                          <code class="plan-step-id" title={step.id}>{step.id}</code>
+                          <ctx.ui.IconButton
+                            icon="copy"
+                            label={t("step.copyId")}
+                            onClick={() => void copyStepID(step.id)}
+                          />
+                          <span
+                            class="plan-step-text"
+                            title={step.text}
+                            classList={{
+                              "plan-step-done": step.status === "done",
+                              "plan-step-doing": step.status === "doing",
+                            }}
+                          >
+                            {step.text}
+                          </span>
+                        </div>
                       </div>
                     )}
                   </For>

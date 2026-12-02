@@ -81,6 +81,7 @@ export function plannerFlow(runAgentName: "build" | "executor"): string {
 export const EXECUTOR_FLOW = [
   "Role: executor.",
   "- The user message names the plan id. Read it with plans.get and follow its steps in order.",
+  "- Before updating the first step, mark the plan executing with plans.update (id + status: running). It only changes the plan's status for visual feedback; it does not touch the work item or the repository.",
   "- Before working a step, mark it doing with plans.update (id + stepID + stepStatus); when it is done, mark it done.",
   "- If a step is blocked, stop and explain instead of silently skipping it.",
   "- The plan is the source of truth: do not replan or rewrite the body.",

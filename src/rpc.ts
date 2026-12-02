@@ -336,28 +336,30 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
       wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);
 
-      const locale = notificationLocale(input.locale);
-      if (input.status) {
-        await notify(
-          ctx,
-          result.plan.session_id,
-          tn(locale, "plan.status", result.plan.title, tn(locale, `status.${input.status}`)),
-          result.plan.id,
-          tn(
-            locale,
-            "plan.status.action",
-            tn(locale, `status.${input.status}.action`),
-            result.plan.title,
-          ),
-        );
-      } else {
-        await notify(
-          ctx,
-          result.plan.session_id,
-          tn(locale, "plan.updated", result.plan.title),
-          result.plan.id,
-          tn(locale, "plan.updated.action", result.plan.title),
-        );
+      if (!input.silent) {
+        const locale = notificationLocale(input.locale);
+        if (input.status) {
+          await notify(
+            ctx,
+            result.plan.session_id,
+            tn(locale, "plan.status", result.plan.title, tn(locale, `status.${input.status}`)),
+            result.plan.id,
+            tn(
+              locale,
+              "plan.status.action",
+              tn(locale, `status.${input.status}.action`),
+              result.plan.title,
+            ),
+          );
+        } else {
+          await notify(
+            ctx,
+            result.plan.session_id,
+            tn(locale, "plan.updated", result.plan.title),
+            result.plan.id,
+            tn(locale, "plan.updated.action", result.plan.title),
+          );
+        }
       }
       return fromWrite(result);
     },

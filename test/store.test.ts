@@ -116,6 +116,12 @@ describe("deriveStatus", () => {
     expect(deriveStatus([{ status: "todo" }], "archived")).toBe("archived");
     expect(deriveStatus([{ status: "todo" }], "superseded")).toBe("superseded");
   });
+
+  test("running is preserved until every step is done", () => {
+    expect(deriveStatus([{ status: "todo" }], "running")).toBe("running");
+    expect(deriveStatus([{ status: "done" }, { status: "doing" }], "running")).toBe("running");
+    expect(deriveStatus([{ status: "done" }, { status: "done" }], "running")).toBe("done");
+  });
 });
 
 /* ------------------------------------------------------------------ */

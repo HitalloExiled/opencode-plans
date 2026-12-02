@@ -111,7 +111,7 @@ const duration = (start?: string, end?: string): string => {
 const statusLabelKey = (status: WorkItemStatus) => `work.status.${status}`;
 
 const planTone = (status: PlanSummary["status"]): ChipTone =>
-  status === "active"
+  status === "active" || status === "running"
     ? "info"
     : status === "done"
       ? "success"
@@ -793,7 +793,7 @@ export function WorkBody(props: {
   /** Only an active plan is executable; a done one needs a replan first. */
   const activePlan = (): Plan | undefined => {
     const plan = fullPlan();
-    return plan && plan.status === "active" ? plan : undefined;
+    return plan && (plan.status === "active" || plan.status === "running") ? plan : undefined;
   };
 
   // Executing from the global surface runs the plan in its own session (the
@@ -805,6 +805,7 @@ export function WorkBody(props: {
   // session idles; the session status keeps a crashed row from showing forever.
   const isExecuting = (plan: Plan): boolean => {
     if (execution(plan).isExecuting(plan)) return true;
+    if (plan.status === "running") return true;
     return (
       executingIDs().includes(plan.id) &&
       props.target().server.data.session.status(plan.sessionID) === "running"
