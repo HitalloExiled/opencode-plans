@@ -1260,23 +1260,17 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                             )}
                           </For>
                         </div>
-                        <div class="plan-step-body">
-                          <ctx.ui.Tooltip value={t("step.copyId")}>
-                            <code class="plan-step-id" onClick={() => void copyStepID(step.id)}>
-                              {step.id}
-                            </code>
-                          </ctx.ui.Tooltip>
-                          <span
-                            class="plan-step-text"
-                            title={step.text}
-                            classList={{
-                              "plan-step-done": step.status === "done",
-                              "plan-step-doing": step.status === "doing",
-                            }}
-                          >
-                            {step.text}
-                          </span>
-                        </div>
+                        <span
+                          class="plan-step-text"
+                          title={`${step.id} · ${t("step.copyId")}`}
+                          onClick={() => void copyStepID(step.id)}
+                          classList={{
+                            "plan-step-done": step.status === "done",
+                            "plan-step-doing": step.status === "doing",
+                          }}
+                        >
+                          {step.text}
+                        </span>
                       </div>
                     )}
                   </For>

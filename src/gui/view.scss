@@ -167,17 +167,6 @@
 .plan-steps { display: flex; flex-direction: column; gap: 5px; }
 .plan-step { display: flex; align-items: flex-start; gap: 6px; line-height: 1.45; }
 .plan-step-states { display: inline-flex; gap: 2px; flex: none; }
-.plan-step-body { display: flex; align-items: flex-start; gap: 6px; flex: 1; min-width: 0; }
-.plan-step-id {
-  font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 10.5px;
-  color: var(--v2-text-text-muted);
-  overflow-wrap: anywhere;
-  user-select: text;
-  flex: none;
-  cursor: pointer;
-}
-.plan-step-id:hover { color: var(--v2-text-text-base); }
 .plan-step-btn {
   display: inline-flex;
   align-items: center;
@@ -226,6 +215,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 .plan-step-done { text-decoration: line-through; color: var(--v2-text-text-muted); }
 .plan-step-doing { color: var(--v2-state-fg-info); font-weight: 600; }
