@@ -175,7 +175,9 @@
   overflow-wrap: anywhere;
   user-select: text;
   flex: none;
+  cursor: pointer;
 }
+.plan-step-id:hover { color: var(--v2-text-text-base); }
 .plan-step-btn {
   display: inline-flex;
   align-items: center;

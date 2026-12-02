@@ -1261,12 +1261,11 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                           </For>
                         </div>
                         <div class="plan-step-body">
-                          <code class="plan-step-id" title={step.id}>{step.id}</code>
-                          <ctx.ui.IconButton
-                            icon="copy"
-                            label={t("step.copyId")}
-                            onClick={() => void copyStepID(step.id)}
-                          />
+                          <ctx.ui.Tooltip value={t("step.copyId")}>
+                            <code class="plan-step-id" onClick={() => void copyStepID(step.id)}>
+                              {step.id}
+                            </code>
+                          </ctx.ui.Tooltip>
                           <span
                             class="plan-step-text"
                             title={step.text}
