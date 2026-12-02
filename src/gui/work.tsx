@@ -153,7 +153,6 @@ export function WorkBody(props: {
   const [editBody, setEditBody] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   const [statusSaving, setStatusSaving] = createSignal(false);
-  const [moving, setMoving] = createSignal(false);
   const [depSaving, setDepSaving] = createSignal(false);
   const [parentSaving, setParentSaving] = createSignal(false);
   const [planning, setPlanning] = createSignal(false);
@@ -612,6 +611,17 @@ export function WorkBody(props: {
   const openNewItem = () => {
     const initiative = selectedInitiative();
     if (!initiative) return;
+    openWorkItemDialog({
+      ctx,
+      server: props.target().server,
+      initiative,
+      onCreated: () => setReload((n) => n + 1),
+    });
+  };
+
+  const openAiNew = () => {
+    const initiative = selectedInitiative();
+    if (!initiative) return;
     const group = groups().find((entry) => entry.initiative.id === initiative.id);
     const map = group?.items.map((item) => ({
       id: item.id,
@@ -619,12 +629,12 @@ export function WorkBody(props: {
       status: item.status,
       blockedBy: item.blockedBy,
     })) ?? [];
-    openWorkItemDialog({
+    openWorkItemAiDialog({
       ctx,
       server: props.target().server,
       initiative,
       map,
-      onCreated: () => setReload((n) => n + 1),
+      action: "create",
     });
   };
 
@@ -914,37 +924,6 @@ export function WorkBody(props: {
       .finally(() => setParentSaving(false));
   };
 
-  const statusPosition = createMemo(() => {
-    const current = detail();
-    if (!current) return undefined;
-    const group = groups().find((entry) => entry.initiative.id === current.item.initiativeID);
-    if (!group) return undefined;
-    const same = group.items.filter((item) => item.status === current.item.status);
-    const index = same.findIndex((item) => item.id === current.item.id);
-    if (index < 0) return undefined;
-    return { index, total: same.length };
-  });
-
-  const move = (direction: "up" | "down") => {
-    const id = selectedID();
-    if (!id || moving()) return;
-    setMoving(true);
-    setActionError(null);
-    void props.target()
-      .server.client.rpc(PlansRpc)
-      .moveWorkItem({ id, direction })
-      .then((result) => {
-        if (!result.ok) {
-          setActionError(result.error ?? t("work.move.error"));
-          return;
-        }
-        setDetailReload((n) => n + 1);
-        setReload((n) => n + 1);
-      })
-      .catch((cause: unknown) => setActionError(errorMessage(cause)))
-      .finally(() => setMoving(false));
-  };
-
   const changeStatus = async (status: WorkItemStatus) => {
     const id = selectedID();
     if (!id || statusSaving()) return;
@@ -1105,6 +1084,15 @@ export function WorkBody(props: {
                 onClick={openNewItem}
               >
                 {t("work.newItem")}
+              </ctx.ui.Button>
+              <ctx.ui.Button
+                size="small"
+                variant="neutral"
+                icon="models"
+                disabled={!selectedInitiative()}
+                onClick={openAiNew}
+              >
+                {t("work.ai.create.button")}
               </ctx.ui.Button>
             </div>
           </Show>
@@ -1742,6 +1730,9 @@ export function WorkBody(props: {
                   <ctx.ui.Button size="small" variant="neutral" icon="pencil-line" onClick={startEdit}>
                     {t("work.edit")}
                   </ctx.ui.Button>
+                  <ctx.ui.Button size="small" variant="neutral" icon="models" onClick={() => openAiEdit(current())}>
+                    {t("work.ai.edit.button")}
+                  </ctx.ui.Button>
                   <ctx.ui.IconButton
                     icon="trash"
                     label={t("work.item.delete")}
@@ -1751,6 +1742,15 @@ export function WorkBody(props: {
                 </div>
 
                 <div class="work-detail-meta">
+                  <span class="work-detail-id-row">
+                    <span class="work-detail-id-label">{t("id")}:</span>
+                    <code class="work-detail-id" title={current().item.id}>{current().item.id}</code>
+                    <ctx.ui.IconButton
+                      icon="copy"
+                      label={t("work.copyId")}
+                      onClick={() => void copyItemID(current().item.id)}
+                    />
+                  </span>
                   <StatusChip
                     tone={statusTone(current().item.status)}
                     label={t(statusLabelKey(current().item.status))}
@@ -1776,27 +1776,6 @@ export function WorkBody(props: {
                       },
                     }))}
                   />
-                  <ctx.ui.IconButton
-                    icon="arrow-up"
-                    label={t("work.moveUp")}
-                    disabled={moving() || !(statusPosition()?.index ?? 0)}
-                    onClick={() => move("up")}
-                  />
-                  <ctx.ui.IconButton
-                    icon="arrow-down-to-line"
-                    label={t("work.moveDown")}
-                    disabled={moving() || (statusPosition()?.index ?? 0) >= (statusPosition()?.total ?? 1) - 1}
-                    onClick={() => move("down")}
-                  />
-                  <span class="work-detail-id-row">
-                    <span class="work-detail-id-label">{t("id")}:</span>
-                    <code class="work-detail-id" title={current().item.id}>{current().item.id}</code>
-                    <ctx.ui.IconButton
-                      icon="copy"
-                      label={t("work.copyId")}
-                      onClick={() => void copyItemID(current().item.id)}
-                    />
-                  </span>
                 </div>
 
                 <div class="work-deps">
@@ -1975,9 +1954,6 @@ export function WorkBody(props: {
                     <div class="work-editor-actions">
                       <ctx.ui.Button size="small" variant="ghost" onClick={() => setEditing(false)}>
                         {t("cancel")}
-                      </ctx.ui.Button>
-                      <ctx.ui.Button size="small" variant="neutral" icon="models" onClick={() => openAiEdit(current())}>
-                        {t("work.ai.edit.button")}
                       </ctx.ui.Button>
                       <ctx.ui.Button
                         size="small"

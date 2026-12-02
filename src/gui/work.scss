@@ -93,7 +93,7 @@
 .work-detail-head { display: flex; align-items: center; gap: 6px; }
 .work-detail-title { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .work-detail-id { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.work-detail-id-row { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.work-detail-id-row { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex-basis: 100%; }
 .work-detail-id-label { color: var(--v2-text-text-muted); }
 .work-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--v2-text-text-muted); font-size: 11px; }
 .work-detail-body { flex: 1; min-height: 0; overflow-y: auto; }

@@ -6,10 +6,9 @@
 import { createSignal, onMount } from "solid-js";
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { ErrorBanner, SHARED_CSS } from "opencode-shared/gui";
-import { PlansRpc, type Initiative, type WorkItem, type WorkMapEntry } from "./contract";
+import { PlansRpc, type Initiative, type WorkItem } from "./contract";
 import { DIALOG_SURFACE_CSS } from "./dialog-surface";
 import { useT } from "./i18n";
-import { openWorkItemAiDialog } from "./work-item-ai-dialog";
 import workItemDialogCss from "./work-item-dialog.scss?inline";
 
 const CSS = workItemDialogCss;
@@ -18,8 +17,6 @@ export type WorkItemDialogInput = {
   ctx: Context;
   server: ServerRef;
   initiative: Initiative;
-  /** The initiative's work map, for the AI session context. */
-  map: readonly WorkMapEntry[];
   onCreated: (item: WorkItem) => void;
 };
 
@@ -63,18 +60,6 @@ function WorkItemDialog(props: WorkItemDialogInput & { close: () => void }) {
       .finally(() => setBusy(false));
   };
 
-  const openAi = () => {
-    // The AI dialog takes over: open it first, then close this dialog.
-    openWorkItemAiDialog({
-      ctx: props.ctx,
-      server: props.server,
-      initiative: props.initiative,
-      map: props.map,
-      action: "create",
-    });
-    props.close();
-  };
-
   return (
     <>
       <style>{SHARED_CSS + DIALOG_SURFACE_CSS + CSS}</style>
@@ -104,9 +89,6 @@ function WorkItemDialog(props: WorkItemDialogInput & { close: () => void }) {
         <div class="work-item-dialog-actions">
           <props.ctx.ui.Button size="small" variant="ghost" onClick={props.close}>
             {t("cancel")}
-          </props.ctx.ui.Button>
-          <props.ctx.ui.Button size="small" variant="neutral" icon="models" onClick={openAi}>
-            {t("work.ai.create.button")}
           </props.ctx.ui.Button>
           <props.ctx.ui.Button
             size="small"

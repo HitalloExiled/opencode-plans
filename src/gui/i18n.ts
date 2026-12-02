@@ -181,8 +181,6 @@ const EN = {
   "work.create.error": "Could not create the item.",
   "work.status.change": "Change status",
   "work.status.error": "Could not change the status.",
-  "work.moveUp": "Move up",
-  "work.moveDown": "Move down",
   "work.move.error": "Could not move the item.",
   "work.deps.title": "Dependencies",
   "work.deps.add": "Add dependency",
@@ -241,7 +239,7 @@ const EN = {
     'Replan the work item "{0}" (id: {1}).\n\nThe plan "{3}" (id: {2}) already exists: read it with plans.get, adjust how to build it (the body below is the need, not the implementation) and save the SAME plan with plans.save({ id: "{2}"; workItemID: "{1}" }). Do not create another plan; an item has one. If the plan was done, the new body reopens it as active.\n\n---\n{4}\n---\n\nDo not implement anything in this session.',
   "work.ai.create.title": "Create item with AI",
   "work.ai.edit.title": "Edit item with AI",
-  "work.ai.create.button": "Create with AI",
+  "work.ai.create.button": "New item with AI",
   "work.ai.edit.button": "Edit with AI",
   "work.ai.create.dialog.title": "Create item with AI",
   "work.ai.edit.dialog.title": "Edit item with AI",
@@ -252,9 +250,9 @@ const EN = {
   "work.ai.create.promptShort":
     'Create a work item in the initiative (id: {0}): ask the user for the title and the need, then create it with work.save({ initiativeID: "{0}" }).',
   "work.ai.edit.prompt":
-    'Edit the work item "{0}" (id: {1}).\n\nAsk the user what to change. The current state is in the context above. Update the item with work.update({ id: "{1}" }), passing only the fields that change.\n\nDo not implement anything in this session.',
+    'Edit the work item "{0}" (id: {1}).\n\nReview the whole item — title, body, status and blockers — together with the initiative context above. You are an assistant: help the user with refining it, with improvements and by pointing out contradictions. You suggest; the user decides. Ask the user how you can help, then update the item with work.update({ id: "{1}" }), passing the fields that change.\n\nDo not implement anything in this session.',
   "work.ai.edit.promptShort":
-    'Edit the work item "{0}" (id: {1}): ask the user what to change, then update it with work.update({ id: "{1}" }).',
+    'Edit the work item "{0}" (id: {1}): review the whole item and initiative context; as an assistant, help refine, suggest improvements and point out contradictions (you suggest, the user decides), then ask how you can help and update it with work.update({ id: "{1}" }).',
   "work.ai.context.item": 'Item: "{0}" (id: {1})',
   "work.ai.context.status": "Status: {0}",
   "work.ai.context.blockedBy": "Blocked by: {0}",
@@ -560,8 +558,6 @@ const PT: Record<keyof typeof EN, string> = {
   "work.create.error": "Não foi possível criar o item.",
   "work.status.change": "Mudar status",
   "work.status.error": "Não foi possível mudar o status.",
-  "work.moveUp": "Subir",
-  "work.moveDown": "Descer",
   "work.move.error": "Não foi possível mover o item.",
   "work.deps.title": "Dependências",
   "work.deps.add": "Adicionar dependência",
@@ -609,7 +605,7 @@ const PT: Record<keyof typeof EN, string> = {
     'Replaneje o work item "{0}" (id: {1}).\n\nO plano "{3}" (id: {2}) já existe: leia-o com plans.get, ajuste o como (o corpo abaixo é a necessidade, não a implementação) e salve o MESMO plano com plans.save({ id: "{2}"; workItemID: "{1}" }). Não crie outro plano; um item tem um plano só. Se o plano estava concluído, o novo corpo o reabre como ativo.\n\n---\n{4}\n---\n\nNão implemente nada nesta sessão.',
   "work.ai.create.title": "Criar item com IA",
   "work.ai.edit.title": "Editar item com IA",
-  "work.ai.create.button": "Criar com IA",
+  "work.ai.create.button": "Novo item com IA",
   "work.ai.edit.button": "Editar com IA",
   "work.ai.create.dialog.title": "Criar item com IA",
   "work.ai.edit.dialog.title": "Editar item com IA",
@@ -620,9 +616,9 @@ const PT: Record<keyof typeof EN, string> = {
   "work.ai.create.promptShort":
     'Crie um work item na iniciativa (id: {0}): pergunte ao usuário pelo título e a necessidade, então crie com work.save({ initiativeID: "{0}" }).',
   "work.ai.edit.prompt":
-    'Edite o work item "{0}" (id: {1}).\n\nPergunte ao usuário o que mudar. O estado atual está no contexto acima. Atualize o item com work.update({ id: "{1}" }), passando apenas os campos que mudam.\n\nNão implemente nada nesta sessão.',
+    'Edite o work item "{0}" (id: {1}).\n\nRevise o item inteiro — título, necessidade, status e bloqueios — com o contexto da iniciativa acima. Você é um assistente: ajude o usuário com o refinamento, com melhorias e apontando contradições. Você sugere; o usuário decide. Pergunte ao usuário como pode ajudar e atualize o item com work.update({ id: "{1}" }), passando os campos que mudam.\n\nNão implemente nada nesta sessão.',
   "work.ai.edit.promptShort":
-    'Edite o work item "{0}" (id: {1}): pergunte ao usuário o que mudar, então atualize com work.update({ id: "{1}" }).',
+    'Edite o work item "{0}" (id: {1}): revise o item inteiro e o contexto da iniciativa; como assistente, ajude a refinar, sugira melhorias e aponte contradições (você sugere, o usuário decide), depois pergunte ao usuário como pode ajudar e atualize com work.update({ id: "{1}" }).',
   "work.ai.context.item": 'Item: "{0}" (id: {1})',
   "work.ai.context.status": "Status: {0}",
   "work.ai.context.blockedBy": "Bloqueado por: {0}",
