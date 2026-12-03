@@ -90,10 +90,11 @@ e o `npm run gui:build`).
 6. **Injeta uma regra de routing (system)**: em todo request o plugin anexa um
    system part constante (`Plans routing`) liberando `plans.save`/`plans.update`
    no Plan mode e lembrando de salvar o plano final no mesmo turno. O texto é
-   byte-idêntico entre requests, então o prefixo do KV cache não muda. Contexto
-   dinâmico (plano da sessão + pendentes) só entra no **tail** da última
-   mensagem do usuário e **apenas depois de uma compactação**, quando o plano
-   saiu da conversa.
+   byte-idêntico entre requests, então o prefixo do KV cache não muda. A mesma
+   regra é reenviada no hook `compaction` (para agentes não-flow), pelo mesmo
+   motivo. Contexto dinâmico (plano da sessão + pendentes) só entra no **tail**
+   da última mensagem do usuário e **apenas depois de uma compactação**, quando
+   o plano saiu da conversa.
 7. **Painel lateral**: por padrão lista só a **sessão ativa**; o toggle
    **Projeto** traz todos os planos do projeto, com a sessão de origem em cada
    card. Planos de outra sessão têm o botão **Mover para esta sessão**. O

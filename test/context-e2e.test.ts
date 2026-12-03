@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { applyContextLayers } from "../index";
+import { applyCompactionLayers, applyContextLayers } from "../index";
 import {
   PLANS_ROUTING_RULE,
   plansFlowBlock,
@@ -165,5 +165,38 @@ describe("reconciliation: paid once at the boundary, never per request", () => {
     expect(system).toHaveLength(0);
     expect(allText).toContain(PLANNER_REMINDER.slice(0, 20));
     expect(allText).toContain("<plans-flow>");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Compaction prefix contract                                          */
+/* ------------------------------------------------------------------ */
+
+// The compaction request is built with the same system as the agent loop.
+// For non-flow agents the constant routing rule is part of that system, so it
+// must be present there too; a missing part shifts the tools block and forces
+// a full re-prefill. Flow agents deliver their role as a persisted message, so
+// both paths stay empty.
+describe("compaction prefix contract", () => {
+  test("non-flow agents: the compaction system equals the context system", () => {
+    for (const agent of ["build", "plan", "general"]) {
+      const contextSystem: System = [];
+      applyContextLayers(agent, "native", contextSystem, [user()]);
+      const compactionSystem: System = [];
+      applyCompactionLayers(agent, compactionSystem);
+      expect(compactionSystem).toEqual(contextSystem);
+      expect(compactionSystem).toEqual([{ type: "text", text: PLANS_ROUTING_RULE }]);
+    }
+  });
+
+  test("flow agents: neither path writes to system", () => {
+    for (const agent of ["planner", "executor"]) {
+      const contextSystem: System = [];
+      applyContextLayers(agent, "dedicated", contextSystem, [user()]);
+      const compactionSystem: System = [];
+      applyCompactionLayers(agent, compactionSystem);
+      expect(compactionSystem).toEqual(contextSystem);
+      expect(compactionSystem).toHaveLength(0);
+    }
   });
 });

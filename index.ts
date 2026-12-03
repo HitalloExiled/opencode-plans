@@ -321,6 +321,20 @@ export function applyContextLayers(
 }
 
 /**
+ * Compaction variant of the system layer in {@link applyContextLayers}: the
+ * compaction request is built with the same system as the agent loop, so a
+ * non-flow agent must get the exact same constant routing rule. Flow agents
+ * carry the `<plans-flow>` role in the persisted history instead, so they push
+ * nothing. Mirrors the condition above so the two paths cannot drift.
+ */
+export function applyCompactionLayers(
+  agent: string | undefined,
+  system: Array<{ type: "text"; text: string }>,
+): void {
+  if (!isFlowAgent(agent)) pushRoutingRule(system);
+}
+
+/**
  * Two layers, one cache rule: the routing rule is constant and re-pushed on
  * every request, so the head of the prompt stays byte-identical; the plan
  * block is dynamic, so it only goes to the tail after a compaction, when the
@@ -495,6 +509,11 @@ export default Plugin.define({
       registerPlanToolHook(ctx),
       ctx.session.hook("compaction", (event) => {
         compactedSessions.add(String(event.sessionID));
+        // Mirror applyContextLayers: non-flow agents get the constant routing
+        // rule in `system`; flow agents carry the <plans-flow> role in the
+        // (persisted) history instead. Re-push it verbatim on the compaction
+        // request too, or the head diverges and the prompt is re-prefilled.
+        applyCompactionLayers(String(event.agent), event.system);
       }),
       ctx.session.hook("context", (event) => onContext(ctx, event)),
     ]);
