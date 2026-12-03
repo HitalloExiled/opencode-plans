@@ -24,6 +24,7 @@ import {
   type WorkItemDetail,
 } from "./gui/contract.js";
 import { getFlow, setFlow as persistFlow } from "./flow.js";
+import { DEFAULT_MODEL_KEY, parseStoredModel, resolveSessionModel } from "./session-model.js";
 import { sortWorkItems } from "./work-list.js";
 import { captureWorkItem } from "./work-capture.js";
 import { notificationLocale, tn } from "./notifications.js";
@@ -833,6 +834,28 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         verifyCommand: input.verifyCommand,
       });
       return result.ok ? initiativeOk(result.initiative) : initiativeError(result.error);
+    },
+
+    modelDefault: async (input) => {
+      const model = input.model;
+      if (model !== undefined) {
+        if (model === null) {
+          await ctx.storage.remove(DEFAULT_MODEL_KEY);
+        } else {
+          try {
+            const models = await ctx.model.list();
+            if (!models.data.some((m) => m.id === model.id && m.providerID === model.providerID)) {
+              return { ok: false, error: "modelo não encontrado" };
+            }
+          } catch {
+            return { ok: false, error: "não foi possível validar o modelo" };
+          }
+          await ctx.storage.set(DEFAULT_MODEL_KEY, model);
+        }
+      }
+      const stored = parseStoredModel(await ctx.storage.get(DEFAULT_MODEL_KEY));
+      const resolved = await resolveSessionModel(ctx);
+      return { ok: true, model: stored, resolved };
     },
 
   };

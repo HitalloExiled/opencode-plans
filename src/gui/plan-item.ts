@@ -12,6 +12,7 @@ import { planContext } from "./plan-context";
 import { pauseAgent } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
 import { repoForItem } from "../work-plan.js";
+import { sessionModel } from "./session-model.js";
 
 export type PlanItemTarget = {
   server: ServerRef;
@@ -92,6 +93,7 @@ export async function planWorkItem(input: {
 
   const agent = pauseAgent(flow);
   const sessionContext: SessionContext = plan ? "replan" : "plan";
+  const model = await sessionModel(target.server.client);
 
   const session = await target.server.client.session.create({
     agent,
@@ -100,6 +102,7 @@ export async function planWorkItem(input: {
       sessionContext,
     ),
     metadata: sessionMetadata(sessionContext),
+    model,
     // The client type brands the path; the value is the workspace directory.
     location: { directory: directory as Location.PublicRef["directory"] },
   });
