@@ -245,6 +245,22 @@ export type SetWorkItemParentInput = {
   parentID?: string | null | undefined;
 };
 
+/** The model reference the GUI submits for the default model. */
+export type ModelRef = {
+  id: string;
+  providerID: string;
+  variant?: string | undefined;
+};
+
+export type ModelDefaultResult = {
+  ok: boolean;
+  error?: string | undefined;
+  /** The explicitly pinned model, when set. */
+  model?: ModelRef | undefined;
+  /** The effective model (pinned or last-used), undefined when OpenCode's default applies. */
+  resolved?: ModelRef | undefined;
+};
+
 /* ------------------------------------------------------------------ */
 /* Schemas                                                             */
 /* ------------------------------------------------------------------ */
@@ -820,6 +836,23 @@ export const runSettingsInputSchema = Schema.Struct({
   verifyCommand: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
+export const modelRefSchema = Schema.Struct({
+  id: Schema.String,
+  providerID: Schema.String,
+  variant: optString,
+});
+
+export const modelDefaultInputSchema = Schema.Struct({
+  model: Schema.optional(Schema.NullOr(modelRefSchema)),
+});
+
+export const modelDefaultResultSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  error: optString,
+  model: Schema.optional(modelRefSchema),
+  resolved: Schema.optional(modelRefSchema),
+});
+
 /* ------------------------------------------------------------------ */
 /* The RPC                                                             */
 /* ------------------------------------------------------------------ */
@@ -1002,6 +1035,10 @@ export const PlansRpc = Rpc.define({
     runSettings: {
       input: Schema.toStandardSchemaV1(runSettingsInputSchema),
       output: Schema.toStandardSchemaV1(initiativeResultSchema),
+    },
+    modelDefault: {
+      input: Schema.toStandardSchemaV1(modelDefaultInputSchema),
+      output: Schema.toStandardSchemaV1(modelDefaultResultSchema),
     },
   },
   events: {

@@ -27,6 +27,7 @@ import {
   type PlanSummary,
   type PreflightView,
   type Initiative,
+  type ModelRef,
   type RunView,
   type WorkGroup,
   type WorkItemDetail,
@@ -681,6 +682,24 @@ export function WorkBody(props: {
     setVerifyInput(initiative?.verifyCommand ?? "");
   });
 
+  /** The pinned model (global); null means "last used model". */
+  const [modelInput, setModelInput] = createSignal<ModelRef | null>(null);
+  createEffect(() => {
+    const target = props.target();
+    void target.server.client.rpc(PlansRpc).modelDefault({})
+      .then((result) => {
+        if (!result.ok) return;
+        setModelInput(result.model ?? null);
+      })
+      .catch(() => {});
+  });
+  const modelLabel = createMemo(() => {
+    const model = modelInput();
+    if (!model) return t("work.model.lastUsed");
+    const models = props.target().server.data.location.model.list() ?? [];
+    return models.find((m) => m.id === model.id)?.name ?? model.id;
+  });
+
   /** One save for the whole tab: initiative fields, then the run settings. */
   const saveInitiativeSettings = () => {
     if (initiativeSaving()) return;
@@ -705,8 +724,16 @@ export function WorkBody(props: {
           .then((result) => {
             if (!result.ok) throw new Error(result.error ?? t("work.run.settingsError"));
             if (result.initiative) props.onInitiativeChanged(result.initiative);
-            ctx.toast.show({ title: t("work.run.settingsSaved"), variant: "success" });
-          }),
+          })
+          .then(() =>
+            props.target()
+              .server.client.rpc(PlansRpc)
+              .modelDefault({ model: modelInput() ?? null })
+              .then((result) => {
+                if (!result.ok) throw new Error(result.error ?? t("work.model.error"));
+                ctx.toast.show({ title: t("work.run.settingsSaved"), variant: "success" });
+              }),
+          ),
       )
       .catch((cause: unknown) => setActionError(errorMessage(cause)))
       .finally(() => setInitiativeSaving(false));
@@ -1622,6 +1649,22 @@ export function WorkBody(props: {
                       label={t("work.run.verify")}
                     />
                     <span class="work-run-hint">{t("work.run.verifyDescription")}</span>
+                  </div>
+                  <div class="work-run-field">
+                    <span class="work-run-field-label">{t("work.model.label")}</span>
+                    <ctx.ui.Menu
+                      trigger="button"
+                      icon="brain"
+                      label={modelLabel()}
+                      items={[
+                        ...(props.target().server.data.location.model.list() ?? []).map((m) => ({
+                          label: m.name,
+                          onSelect: () => setModelInput({ id: m.id, providerID: m.providerID }),
+                        })),
+                        { label: t("work.model.lastUsed"), onSelect: () => setModelInput(null) },
+                      ]}
+                    />
+                    <span class="work-run-hint">{t("work.model.description")}</span>
                   </div>
                   <div class="work-overview-actions">
                     <ctx.ui.Button

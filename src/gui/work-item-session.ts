@@ -12,6 +12,7 @@ import type { Translate } from "./execute";
 import { pauseAgent } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
 import { workItemContext } from "./work-item-context";
+import { sessionModel } from "./session-model.js";
 
 export type WorkItemSessionTarget = {
   server: ServerRef;
@@ -64,6 +65,7 @@ export async function openWorkItemSession(input: {
 
   const agent = pauseAgent(flow);
   const sessionContext: SessionContext = action === "create" ? "work-item-create" : "work-item-edit";
+  const model = await sessionModel(target.server.client);
 
   const session = await target.server.client.session.create({
     agent,
@@ -72,6 +74,7 @@ export async function openWorkItemSession(input: {
       sessionContext,
     ),
     metadata: sessionMetadata(sessionContext),
+    model,
     // The client type brands the path; the value is the workspace directory.
     location: { directory: directory as Location.PublicRef["directory"] },
   });

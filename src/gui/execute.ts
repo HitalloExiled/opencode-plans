@@ -13,6 +13,7 @@ import { PlansRpc, type Plan } from "./contract";
 import { errorMessage, toError } from "./errors";
 import { runAgent } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata } from "../session-context.js";
+import { sessionModel } from "./session-model.js";
 
 /** The translation function `useT()` returns; the panel and the setup share it. */
 export type Translate = (key: string, ...args: unknown[]) => string;
@@ -107,10 +108,12 @@ export async function runPlan(input: {
 
   let sessionID = target.sessionID;
   if (worktree) {
+    const model = await sessionModel(target.client);
     const created = await target.client.session.create({
       agent: runAgent(flow),
       title: markSessionTitle(t("execute.worktreeTitle", current.title), "run"),
       metadata: sessionMetadata("run"),
+      model,
       location: { directory: worktree as never },
     });
     sessionID = created.id;
@@ -140,10 +143,12 @@ export async function runPlan(input: {
     // `error` may be a plain RPC error object (not an `Error`); normalize it
     // before it reaches a toast, so a caller never sees "[object Object]".
     if (!/location not found/i.test(message) || !directory) throw toError(error);
+    const model = await sessionModel(target.client);
     const recovered = await target.client.session.create({
       agent: runAgent(flow),
       title: markSessionTitle(t("execute.worktreeTitle", current.title), "run"),
       metadata: sessionMetadata("run"),
+      model,
       location: { directory: directory as never },
     });
     const into = await target.client

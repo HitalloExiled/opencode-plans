@@ -25,6 +25,7 @@ import { getFlow } from "./flow.js";
 import { runAgent } from "./flow-rules.js";
 import { tn } from "./notifications.js";
 import { markSessionTitle, sessionMetadata } from "./session-context.js";
+import { resolveSessionModel } from "./session-model.js";
 import { emitPlanChange } from "./plan-events.js";
 import {
   activeRun,
@@ -316,10 +317,12 @@ async function executeSoloItem(ctx: Ctx, db: Db, run: RunRow, entry: PreflightIt
 
   try {
     const locale = await engineLocale(ctx);
+    const model = await resolveSessionModel(ctx);
     const session = await ctx.session.create({
       agent: runAgent(getFlow()),
       title: markSessionTitle(tn(locale, "run.item.title", entry.item.title), "run"),
       metadata: sessionMetadata("run"),
+      model,
       location: { directory: work.directory },
     });
     if (!stillRunning()) {
@@ -506,10 +509,12 @@ async function executeItem(ctx: Ctx, db: Db, run: RunRow, item: RunItemRow): Pro
   }
 
   const locale = await engineLocale(ctx);
+  const model = await resolveSessionModel(ctx);
   const session = await ctx.session.create({
     agent: runAgent(getFlow()),
     title: markSessionTitle(tn(locale, "run.item.title", detail.title), "run"),
     metadata: sessionMetadata("run"),
+    model,
     location: { directory: worktree },
   });
 
