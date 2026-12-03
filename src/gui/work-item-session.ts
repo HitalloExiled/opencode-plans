@@ -10,6 +10,7 @@ import type { Location } from "@opencode/schema/location";
 import { PlansRpc, type Initiative, type WorkItemDetail, type WorkMapEntry } from "./contract";
 import type { Translate } from "./execute";
 import { pauseAgent } from "../flow-rules.js";
+import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
 import { workItemContext } from "./work-item-context";
 
 export type WorkItemSessionTarget = {
@@ -62,10 +63,15 @@ export async function openWorkItemSession(input: {
   const seed = `${context}\n\n${prompt}`;
 
   const agent = pauseAgent(flow);
+  const sessionContext: SessionContext = action === "create" ? "work-item-create" : "work-item-edit";
 
   const session = await target.server.client.session.create({
     agent,
-    title: action === "create" ? t("work.ai.create.title") : t("work.ai.edit.title"),
+    title: markSessionTitle(
+      action === "create" ? t("work.ai.create.title") : t("work.ai.edit.title"),
+      sessionContext,
+    ),
+    metadata: sessionMetadata(sessionContext),
     // The client type brands the path; the value is the workspace directory.
     location: { directory: directory as Location.PublicRef["directory"] },
   });

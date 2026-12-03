@@ -12,6 +12,7 @@ import { getFlow } from "./flow.js";
 import { runAgent } from "./flow-rules.js";
 import { notificationLocale, tn, type NotificationLocale } from "./notifications.js";
 import { integrationBranch, runPaths } from "./run-engine.js";
+import { markSessionTitle, sessionMetadata } from "./session-context.js";
 import { getRun, setRunMergeSession, getMergeSessionRepo, setMergeSessionRepo, type Db, type RunRow } from "./store.js";
 
 type Ctx = Plugin.Context;
@@ -44,14 +45,15 @@ export async function ensureMergeSession(
   if (!run) return undefined;
   if (run.merge_session_id) return { sessionID: run.merge_session_id, created: false };
 
+  const locale = await engineLocale(ctx);
   const session = await ctx.session.create({
     agent: runAgent(getFlow()),
-    title: `Merge: run ${run.id.slice(0, 8)}`,
+    title: markSessionTitle(tn(locale, "run.merge.title", run.id.slice(0, 8)), "merge"),
+    metadata: sessionMetadata("merge"),
     location: { directory: runPaths(run.id).integration },
   });
   const sessionID = String(session.id);
   setRunMergeSession(db, run.id, sessionID);
-  const locale = await engineLocale(ctx);
   await ctx.session.prompt({
     sessionID: session.id,
     text: tn(locale, "run.merge.prompt", run.id, integrationBranch(run.id)),
@@ -108,13 +110,14 @@ export async function wakeManualMerge(
     }
   }
 
+  const locale = await engineLocale(ctx);
   const session = await ctx.session.create({
     agent: runAgent(getFlow()),
-    title: `Merge: ${target.split("/").pop() || target}`,
+    title: markSessionTitle(tn(locale, "run.merge.manualTitle", target.split("/").pop() || target), "merge"),
+    metadata: sessionMetadata("merge"),
     location: { directory: target },
   });
   setMergeSessionRepo(db, target, String(session.id));
-  const locale = await engineLocale(ctx);
   await ctx.session.prompt({
     sessionID: session.id,
     text: tn(locale, "run.merge.manualPrompt", target),
