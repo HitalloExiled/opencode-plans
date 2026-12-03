@@ -535,9 +535,15 @@ The GUI talks to the DB **only** through the server RPC (`PlansRpc`).
 `plugins/plans` is a **git submodule** (its own repo, `opencode-plans`); the
 parent `opencode-tools` tracks the pointer.
 
-1. Commit + push the **submodule first** (`plugins/plans`, origin
+Never commit on `main`: `git switch -c <type>/<slug>` from an up-to-date `main`,
+commit on the branch, and merge only after the user approves (`git merge
+--no-ff`). Delete the branch once merged (local and `origin`) — no dead branches.
+
+1. Commit on the **submodule** branch first (`plugins/plans`, origin
    `opencode-plans`).
-2. Then `git add plugins/plans`, commit + push the **parent** pointer bump.
+2. On approval, merge/push `main` here, delete the branch; then bump the pointer
+   on a **parent** branch (`git add plugins/plans`), re-pointing at this repo's
+   new `main` tip, and merge/push the parent last.
 
 ## Live paths (debugging)
 
@@ -558,4 +564,5 @@ real one.
 3. `bun run gui:build` if you touched the GUI.
 4. Confirm a clean reload in the opencode log.
 5. Run `bun test plugins/plans/test` from the parent if logic/DB changed.
-6. Commit + push the submodule, then bump + push the parent pointer.
+6. Commit on a submodule branch, bump the pointer on a parent branch; merge both
+   only after the user approves, deleting each branch.
