@@ -431,6 +431,49 @@ describe("plan lifecycle", () => {
     expect(updated.plan.body).toContain("<!-- plans:steps -->");
   });
 
+  test("save keeps bullets from a section that mentions implementação", () => {
+    const db = open();
+    const created = savePlan(db, {
+      ...base,
+      body: [
+        "# Plano",
+        "",
+        "## Detalhes de implementação",
+        "",
+        "- Decisão A",
+        "- Decisão B",
+        "",
+        "## Passos",
+        "",
+        "- Fazer X",
+      ].join("\n"),
+      steps: [{ text: "Fazer X" }],
+    });
+    if (!created.ok) throw new Error(created.error);
+    expect(created.plan.steps.map((step) => step.text)).toEqual(["Fazer X"]);
+    expect(created.plan.body).toContain("- Decisão A");
+    expect(created.plan.body).toContain("- Decisão B");
+    expect(created.plan.body.indexOf("<!-- plans:steps -->")).toBeGreaterThan(
+      created.plan.body.indexOf("## Passos"),
+    );
+  });
+
+  test("explicit steps with only a notes section get a Passos section", () => {
+    const db = open();
+    const created = savePlan(db, {
+      ...base,
+      body: "# Plano\n\n## Detalhes de implementação\n\n- Nota A\n",
+      steps: [{ text: "Um" }],
+    });
+    if (!created.ok) throw new Error(created.error);
+    expect(created.plan.steps.map((step) => step.text)).toEqual(["Um"]);
+    expect(created.plan.body).toContain("- Nota A");
+    expect(created.plan.body).toContain("## Passos");
+    expect(created.plan.body.indexOf("<!-- plans:steps -->")).toBeGreaterThan(
+      created.plan.body.indexOf("## Passos"),
+    );
+  });
+
   test("empty body is rejected", () => {
     const db = open();
     const result = savePlan(db, { ...base, body: "   " });

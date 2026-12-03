@@ -98,4 +98,134 @@ describe("plan-body", () => {
     expect(rendered).not.toContain(STEPS_PLACEHOLDER);
     expect(rendered).toContain("(nenhum passo extraído do texto)");
   });
+
+  test("keeps bullets from a section whose title mentions implementação", () => {
+    const plan = [
+      "# Plano",
+      "",
+      "## Detalhes de implementação",
+      "",
+      "- Decisão A que ocupa",
+      "  duas linhas",
+      "- Decisão B",
+      "",
+      "## Passos",
+      "",
+      "- Fazer X",
+    ].join("\n");
+
+    expect(extractSteps(plan).map((step) => step.text)).toEqual(["Fazer X"]);
+
+    const template = buildTemplate(plan);
+    expect(template).toContain("- Decisão A que ocupa\n  duas linhas");
+    expect(template).toContain("- Decisão B");
+    expect(template.indexOf(STEPS_PLACEHOLDER)).toBeGreaterThan(
+      template.indexOf("## Passos"),
+    );
+  });
+
+  test("only the canonical section becomes the checklist", () => {
+    const plan = [
+      "# Plano",
+      "",
+      "## Detalhes de implementação",
+      "",
+      "- [x] Decisão A",
+      "- [x] Decisão B",
+      "",
+      "## Passos",
+      "",
+      "- [ ] Fazer X",
+    ].join("\n");
+
+    expect(extractSteps(plan).map((step) => step.text)).toEqual(["Fazer X"]);
+
+    const template = buildTemplate(plan);
+    expect(template).toContain("- [x] Decisão A");
+    expect(template).toContain("- [x] Decisão B");
+    expect(template.indexOf(STEPS_PLACEHOLDER)).toBeGreaterThan(
+      template.indexOf("## Passos"),
+    );
+  });
+
+  test("canonical Passos wins over an earlier fallback heading", () => {
+    const plan = [
+      "# Plano",
+      "",
+      "## Tarefas",
+      "- [ ] Antiga",
+      "",
+      "## Passos",
+      "- [ ] Nova",
+    ].join("\n");
+
+    expect(extractSteps(plan).map((step) => step.text)).toEqual(["Nova"]);
+
+    const template = buildTemplate(plan);
+    expect(template).toContain("- [ ] Antiga");
+    expect(template.indexOf(STEPS_PLACEHOLDER)).toBeGreaterThan(
+      template.indexOf("## Passos"),
+    );
+  });
+
+  test("a standalone Implementação section is still a step section", () => {
+    const plan = ["# Plano", "", "## Implementação", "- [ ] Um", "- [x] Dois"].join("\n");
+    const steps = extractSteps(plan);
+    expect(steps.map((step) => step.text)).toEqual(["Um", "Dois"]);
+    expect(steps.map((step) => step.status)).toEqual(["todo", "done"]);
+    expect(buildTemplate(plan).indexOf(STEPS_PLACEHOLDER)).toBeGreaterThan(
+      plan.indexOf("## Implementação"),
+    );
+  });
+
+  test("an empty step section does not borrow the acceptance checkboxes", () => {
+    const plan = [
+      "# Plano",
+      "",
+      "## Passos",
+      "Sem checklist aqui.",
+      "",
+      "## Critérios",
+      "- [ ] aceite um",
+    ].join("\n");
+    expect(extractSteps(plan)).toEqual([]);
+  });
+
+  test("subheadings inside the step section stay in the checklist", () => {
+    const plan = [
+      "## Passos",
+      "",
+      "### Backend",
+      "- [ ] A",
+      "",
+      "### Frontend",
+      "- [ ] B",
+    ].join("\n");
+    expect(extractSteps(plan).map((step) => step.text)).toEqual(["A", "B"]);
+  });
+
+  test("decorated step headings still count", () => {
+    expect(extractSteps("## 🚀 Passos\n- [ ] Um\n").map((step) => step.text)).toEqual(["Um"]);
+    expect(extractSteps("## 1. Passos\n- [ ] Um\n").map((step) => step.text)).toEqual(["Um"]);
+    expect(extractSteps("## Steps\n- [ ] One\n").map((step) => step.text)).toEqual(["One"]);
+  });
+
+  test("the GUI body keeps other sections that mention implementação", () => {
+    const plan = [
+      "# Plano",
+      "",
+      "## Detalhes de implementação",
+      "",
+      "- Nota A",
+      "- Nota B",
+      "",
+      "## Passos",
+      "- [ ] Fazer X",
+    ].join("\n");
+
+    const without = bodyWithoutSteps(plan);
+    expect(without).toContain("## Detalhes de implementação");
+    expect(without).toContain("- Nota A");
+    expect(without).not.toContain("## Passos");
+  });
 });

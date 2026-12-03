@@ -27,11 +27,52 @@ const TASK_RE = /^\s*[-*+]\s+\[([ xX~>])\]\s+(.+?)\s*$/;
 const NUM_RE = /^\s*\d+[.)]\s+(.+?)\s*$/;
 const BULLET_RE = /^\s*[-*+]\s+(.+?)\s*$/;
 const HEADING_RE = /^(#{1,6})\s+(.+?)\s*$/;
-const STEP_SECTION_RE =
-  /\b(passos|steps|tarefas|tasks|checklist|implementa[cç][aã]o|implementation)\b/i;
+const CANONICAL_STEP_RE = /^(passos|steps)\b/i;
+const FALLBACK_STEP_RE =
+  /^(tarefas|tasks|checklist|implementa[cç][aã]o|implementation)\b/i;
 
 function isFence(line: string): boolean {
   return /^\s*```/.test(line);
+}
+
+/** Heading text without decoration/numbering, so `## 🚀 Passos` still matches. */
+function stepHeadingKey(text: string): string {
+  return text
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/^\d+[.)]\s*/, "")
+    .trim();
+}
+
+type StepCandidate = { index: number; level: number; canonical: boolean };
+
+/** Every heading that could open a step section, in document order. */
+function stepCandidates(body: string): StepCandidate[] {
+  const lines = body.split(/\r?\n/);
+  const out: StepCandidate[] = [];
+  let inFence = false;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? "";
+    if (isFence(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const heading = HEADING_RE.exec(line.trimEnd());
+    if (!heading) continue;
+    const key = stepHeadingKey(heading[2] ?? "");
+    const canonical = CANONICAL_STEP_RE.test(key);
+    if (!canonical && !FALLBACK_STEP_RE.test(key)) continue;
+    out.push({ index, level: heading[1]?.length ?? 0, canonical });
+  }
+  return out;
+}
+
+/** Canonical sections first, then legacy names, each in document order. */
+function candidatesByPriority(candidates: readonly StepCandidate[]): StepCandidate[] {
+  return [
+    ...candidates.filter((candidate) => candidate.canonical),
+    ...candidates.filter((candidate) => !candidate.canonical),
+  ];
 }
 
 /** Remove a leading step id rendered by `plans.get`, e.g. `(s1) `. */
@@ -70,29 +111,15 @@ function dedupeSteps(steps: readonly BodyStep[]): BodyStep[] {
   return out;
 }
 
-/**
- * Extract the plan's checklist, keeping each item's exact text and source line.
- *
- * Priority:
- *  1. task-list items inside a step section (`## Passos`, `## Steps`, ...);
- *  2. numbered/bulleted items inside a step section;
- *  3. task-list items anywhere (legacy plans).
- *
- * Fenced code blocks are ignored so shell snippets never become steps.
- * Arbitrary numbered/bulleted lists outside a step section are not steps:
- * "Invariantes", "Decisões" and acceptance criteria must not become a
- * checklist by accident.
- */
-export function extractSteps(body: string): BodyStep[] {
-  const lines = body.split(/\r?\n/);
-  const sectionTasks: BodyStep[] = [];
-  const sectionItems: BodyStep[] = [];
+/** Task/bullet items of a single candidate section, up to the next peer heading. */
+function sectionItems(
+  lines: readonly string[],
+  section: StepCandidate,
+): { tasks: BodyStep[]; items: BodyStep[] } {
   const tasks: BodyStep[] = [];
+  const items: BodyStep[] = [];
   let inFence = false;
-  let sectionLevel = 0;
-  let sectionHeadingIndex: number | null = null;
-
-  for (let index = 0; index < lines.length; index++) {
+  for (let index = section.index + 1; index < lines.length; index++) {
     const line = lines[index] ?? "";
     const trimmed = line.trimEnd();
     if (isFence(trimmed)) {
@@ -103,15 +130,7 @@ export function extractSteps(body: string): BodyStep[] {
 
     const heading = HEADING_RE.exec(trimmed);
     if (heading) {
-      const level = heading[1]?.length ?? 0;
-      const text = heading[2] ?? "";
-      if (STEP_SECTION_RE.test(text)) {
-        sectionLevel = level;
-        sectionHeadingIndex = index;
-      } else if (sectionLevel && level <= sectionLevel) {
-        sectionLevel = 0;
-        sectionHeadingIndex = null;
-      }
+      if ((heading[1]?.length ?? 0) <= section.level) break;
       continue;
     }
 
@@ -119,58 +138,83 @@ export function extractSteps(body: string): BodyStep[] {
     if (task) {
       const text = stripStepId(task[2] ?? "");
       if (!text) continue;
-      const step: BodyStep = {
+      tasks.push({
         text,
         status: statusFromMarker(task[1] ?? ""),
         lineIndex: index,
         line,
-        sectionHeadingIndex,
-      };
-      tasks.push(step);
-      if (sectionHeadingIndex !== null) sectionTasks.push(step);
+        sectionHeadingIndex: section.index,
+      });
       continue;
     }
 
     const num = NUM_RE.exec(trimmed);
-    if (num) {
-      const text = stripStepId(num[1] ?? "");
-      if (!text) continue;
-      if (sectionHeadingIndex !== null) {
-        sectionItems.push({
-          text,
-          status: "todo",
-          lineIndex: index,
-          line,
-          sectionHeadingIndex,
-        });
-      }
+    const bullet = num ? null : BULLET_RE.exec(trimmed);
+    const itemText = num ? num[1] : bullet?.[1];
+    if (itemText === undefined) continue;
+    const text = stripStepId(itemText);
+    if (!text) continue;
+    items.push({
+      text,
+      status: "todo",
+      lineIndex: index,
+      line,
+      sectionHeadingIndex: section.index,
+    });
+  }
+  return { tasks, items };
+}
+
+/** Task-list items anywhere, for legacy plan bodies with no step heading. */
+function legacyTasks(lines: readonly string[]): BodyStep[] {
+  const tasks: BodyStep[] = [];
+  let inFence = false;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? "";
+    const trimmed = line.trimEnd();
+    if (isFence(trimmed)) {
+      inFence = !inFence;
       continue;
     }
-
-    const bullet = BULLET_RE.exec(trimmed);
-    if (bullet) {
-      const text = stripStepId(bullet[1] ?? "");
-      if (!text) continue;
-      if (sectionHeadingIndex !== null) {
-        sectionItems.push({
-          text,
-          status: "todo",
-          lineIndex: index,
-          line,
-          sectionHeadingIndex,
-        });
-      }
-    }
+    if (inFence) continue;
+    const task = TASK_RE.exec(trimmed);
+    if (!task) continue;
+    const text = stripStepId(task[2] ?? "");
+    if (!text) continue;
+    tasks.push({
+      text,
+      status: statusFromMarker(task[1] ?? ""),
+      lineIndex: index,
+      line,
+      sectionHeadingIndex: null,
+    });
   }
+  return tasks;
+}
 
-  const picked =
-    sectionTasks.length > 0
-      ? sectionTasks
-      : sectionItems.length > 0
-        ? sectionItems
-        : tasks;
-
-  return dedupeSteps(picked).slice(0, 100);
+/**
+ * Extract the plan's checklist from a single step section.
+ *
+ * Candidates are the canonical `## Passos`/`## Steps` first, then the legacy
+ * names (`## Tarefas`, `## Checklist`, `## Implementação`, ...). The first
+ * candidate that yields items wins; inside it task-list items beat
+ * numbered/bulleted ones. Sections are never merged or deduplicated against
+ * each other, so notes under "Detalhes de implementação" stay in the body.
+ *
+ * Task-list items anywhere are the legacy path, and only when the body has no
+ * step heading at all: "Invariantes", "Decisões" and acceptance criteria must
+ * not become a checklist by accident. Fenced code is ignored.
+ */
+export function extractSteps(body: string): BodyStep[] {
+  const lines = body.split(/\r?\n/);
+  const candidates = stepCandidates(body);
+  for (const section of candidatesByPriority(candidates)) {
+    const { tasks, items } = sectionItems(lines, section);
+    if (tasks.length > 0) return dedupeSteps(tasks).slice(0, 100);
+    if (items.length > 0) return dedupeSteps(items).slice(0, 100);
+  }
+  if (candidates.length > 0) return [];
+  return dedupeSteps(legacyTasks(lines)).slice(0, 100);
 }
 
 function isPlaceholder(line: string): boolean {
@@ -251,12 +295,9 @@ export function buildTemplate(body: string, withSteps = true): string {
 
     // Explicit steps with no extracted checklist: use the existing step
     // heading when there is one, else add a dedicated section after the title.
-    const stepHeadingPos = cleaned.findIndex((line) => {
-      const heading = HEADING_RE.exec(line);
-      return !!heading && STEP_SECTION_RE.test(heading[2] ?? "");
-    });
-    if (stepHeadingPos >= 0) {
-      cleaned.splice(stepHeadingPos + 1, 0, "", STEPS_PLACEHOLDER);
+    const section = candidatesByPriority(stepCandidates(cleaned.join("\n")))[0];
+    if (section) {
+      cleaned.splice(section.index + 1, 0, "", STEPS_PLACEHOLDER);
       return collapseBlankLines(cleaned).join("\n").trim();
     }
 
