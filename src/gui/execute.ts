@@ -12,6 +12,7 @@ import type { Context, MountedSession } from "@opencode/plugin/gui";
 import { PlansRpc, type Plan } from "./contract";
 import { errorMessage, toError } from "./errors";
 import { runAgent } from "../flow-rules.js";
+import { markSessionTitle, sessionMetadata } from "../session-context.js";
 
 /** The translation function `useT()` returns; the panel and the setup share it. */
 export type Translate = (key: string, ...args: unknown[]) => string;
@@ -108,7 +109,8 @@ export async function runPlan(input: {
   if (worktree) {
     const created = await target.client.session.create({
       agent: runAgent(flow),
-      title: t("execute.worktreeTitle", current.title),
+      title: markSessionTitle(t("execute.worktreeTitle", current.title), "run"),
+      metadata: sessionMetadata("run"),
       location: { directory: worktree as never },
     });
     sessionID = created.id;
@@ -140,7 +142,8 @@ export async function runPlan(input: {
     if (!/location not found/i.test(message) || !directory) throw toError(error);
     const recovered = await target.client.session.create({
       agent: runAgent(flow),
-      title: t("execute.worktreeTitle", current.title),
+      title: markSessionTitle(t("execute.worktreeTitle", current.title), "run"),
+      metadata: sessionMetadata("run"),
       location: { directory: directory as never },
     });
     const into = await target.client

@@ -49,6 +49,9 @@ const EN: Record<string, string> = {
     'You are the merge session of the repository "{0}". Manual executions wait for a merge: drain the queue with merge.next; for the returned item, merge its branch into this checkout (git merge --no-edit wi/<item>), resolve conflicts here, run the project verify command when one is configured, then mark it with merge.done. If the merge cannot be completed, call merge.fail with the reason. Never touch the base branch.',
   "run.item.prompt":
     'Execute the plan "{0}" (id: {1}) for the work item "{2}" (id: {3}) in this worktree. Read it with plans.get, do the steps and mark them with plans.update ("doing" then "done"). Do not switch branches or merge: the run integrates through the merge queue. When every step is done and nothing is blocked, summarize the result and say it is ready for acceptance; the work item stays doing.',
+  "run.item.title": "Run: {0}",
+  "run.merge.title": "Merge: run {0}",
+  "run.merge.manualTitle": "Merge: {0}",
 };
 
 const PT: Record<string, string> = {
@@ -94,6 +97,9 @@ const PT: Record<string, string> = {
     'Você é a sessão de merge do repositório "{0}". Execuções manuais esperam um merge: drene a fila com merge.next; para o item retornado, mergeie a branch dele neste checkout (git merge --no-edit wi/<item>), resolva conflitos aqui, rode o comando de verificação do projeto quando configurado e marque com merge.done. Se o merge não puder ser concluído, chame merge.fail com o motivo. Nunca toque na branch base.',
   "run.item.prompt":
     'Execute o plano "{0}" (id: {1}) do work item "{2}" (id: {3}) neste worktree. Leia com plans.get, faça os passos e marque cada um com plans.update ("doing" e depois "done"). Não troque de branch nem mergeie: o run integra pela fila de merge. Quando todos os passos estiverem concluídos e nada estiver bloqueado, resuma o resultado e diga que está pronto para aceite; o work item continua doing.',
+  "run.item.title": "Execução: {0}",
+  "run.merge.title": "Merge: run {0}",
+  "run.merge.manualTitle": "Merge: {0}",
 };
 
 const TABLES: Record<NotificationLocale, Record<string, string>> = {

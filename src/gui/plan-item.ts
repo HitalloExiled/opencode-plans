@@ -10,6 +10,7 @@ import { PlansRpc, type WorkItemDetail } from "./contract";
 import type { Translate } from "./execute";
 import { planContext } from "./plan-context";
 import { pauseAgent } from "../flow-rules.js";
+import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
 import { repoForItem } from "../work-plan.js";
 
 export type PlanItemTarget = {
@@ -66,13 +67,18 @@ export async function planWorkItem(input: {
   if (plan) {
     const existing = await target.server.client.session
       .get({ sessionID: plan.sessionID as never })
-      .then(() => plan.sessionID)
       .catch(() => undefined);
     if (existing) {
       try {
-        await target.server.client.session.prompt({ sessionID: existing as never, text: seed });
-        ctx.tabs.open({ server: target.server.id, id: existing }, { focus: true });
-        return existing;
+        // The update replaces the whole metadata object, so merge the existing
+        // values first and tag the session as a replan.
+        await target.server.client.session.update({
+          sessionID: existing.id as never,
+          metadata: { ...existing.metadata, ...sessionMetadata("replan") },
+        });
+        await target.server.client.session.prompt({ sessionID: existing.id as never, text: seed });
+        ctx.tabs.open({ server: target.server.id, id: existing.id }, { focus: true });
+        return existing.id;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // The plan may live in a worktree a finished run already removed; give
@@ -85,12 +91,15 @@ export async function planWorkItem(input: {
   if (!directory) throw new Error(t("work.plan.error"));
 
   const agent = pauseAgent(flow);
+  const sessionContext: SessionContext = plan ? "replan" : "plan";
 
   const session = await target.server.client.session.create({
     agent,
-    title: plan
-      ? t("work.replan.title", detail.item.title)
-      : t("work.plan.title", detail.item.title),
+    title: markSessionTitle(
+      plan ? t("work.replan.title", detail.item.title) : t("work.plan.title", detail.item.title),
+      sessionContext,
+    ),
+    metadata: sessionMetadata(sessionContext),
     // The client type brands the path; the value is the workspace directory.
     location: { directory: directory as Location.PublicRef["directory"] },
   });

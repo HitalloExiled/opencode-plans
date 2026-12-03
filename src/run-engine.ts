@@ -24,6 +24,7 @@ import {
 import { getFlow } from "./flow.js";
 import { runAgent } from "./flow-rules.js";
 import { tn } from "./notifications.js";
+import { markSessionTitle, sessionMetadata } from "./session-context.js";
 import { emitPlanChange } from "./plan-events.js";
 import {
   activeRun,
@@ -317,7 +318,8 @@ async function executeSoloItem(ctx: Ctx, db: Db, run: RunRow, entry: PreflightIt
     const locale = await engineLocale(ctx);
     const session = await ctx.session.create({
       agent: runAgent(getFlow()),
-      title: `Run: ${entry.item.title}`,
+      title: markSessionTitle(tn(locale, "run.item.title", entry.item.title), "run"),
+      metadata: sessionMetadata("run"),
       location: { directory: work.directory },
     });
     if (!stillRunning()) {
@@ -503,9 +505,11 @@ async function executeItem(ctx: Ctx, db: Db, run: RunRow, item: RunItemRow): Pro
     return;
   }
 
+  const locale = await engineLocale(ctx);
   const session = await ctx.session.create({
     agent: runAgent(getFlow()),
-    title: `Run: ${detail.title}`,
+    title: markSessionTitle(tn(locale, "run.item.title", detail.title), "run"),
+    metadata: sessionMetadata("run"),
     location: { directory: worktree },
   });
 
@@ -523,7 +527,6 @@ async function executeItem(ctx: Ctx, db: Db, run: RunRow, item: RunItemRow): Pro
     sessionID: String(session.id),
   });
 
-  const locale = await engineLocale(ctx);
   await ctx.session.prompt({
     sessionID: session.id,
     text: tn(locale, "run.item.prompt", plan.title, plan.id, detail.title, detail.id),
