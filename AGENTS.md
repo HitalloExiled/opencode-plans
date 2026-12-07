@@ -428,6 +428,19 @@ them, so verify the wiring by hand after touching the flow:
 The agent ids themselves are covered by `test/flow-rules.test.ts` (`runAgent`,
 `pauseAgent`, `planMessageAgents`); only the click stays manual.
 
+## When the desktop is worth it (and when it is not)
+
+The checklist above is the manual part; this section is the decision rule. The
+desktop + devtools is an acceptance and timing tool, not a logic-verification
+tool (full procedure and rule: parent `README.md` § "Subir o OpenCode desktop
+para validar UI"; parent `AGENTS.md` § "Validating plugin UI in the OpenCode
+desktop"). Worth the setup when the change is temporal/live or touches the
+plugin ↔ app-shell integration (panel registration, palette, slots); for plan
+CRUD, flow rules and DB logic the test suite proves the behavior faster.
+Remember: panels open from the command palette (`Ctrl+K`) or the side-region
+"+", never from the session "More options" menu, and synthetic CDP key events
+do not fire the app keymap.
+
 ## GUI guideline (shared kit)
 
 The visual and behavioral contract for the side panels is
