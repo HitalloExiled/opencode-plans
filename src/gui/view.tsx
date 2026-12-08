@@ -370,9 +370,22 @@ export function PlansBody(props: { target: () => PlansTarget }) {
 
   let loadGen = 0;
   let loadController: AbortController | undefined;
+  // Single origin: the list belongs to the bound server. When the server
+  // changes (the global screen's selector), the previous server's plans must
+  // not stay on screen next to the new origin's data or error banner.
+  let lastServerId: string | undefined;
   const load = async (silent = false) => {
     const gen = ++loadGen;
     setError("");
+
+    const serverId = target().server.id;
+    if (serverId !== lastServerId) {
+      lastServerId = serverId;
+      setPlans([]);
+      setTotal(null);
+      setDetail(null);
+      setSelectedID(null);
+    }
 
     const routed = sessionID();
     // The page lists every plan and needs no routed session; the panel needs one.
@@ -424,7 +437,15 @@ export function PlansBody(props: { target: () => PlansTarget }) {
         if (!found) setSelectedID(null);
       }
     } catch (cause) {
-      if (gen === loadGen && !controller.signal.aborted) setError(String(cause));
+      if (gen === loadGen && !controller.signal.aborted) {
+        setError(errorMessage(cause));
+        // A failed fetch belongs to the new origin: the previous server's
+        // plans must not stay on screen next to its error banner.
+        setPlans([]);
+        setTotal(null);
+        setDetail(null);
+        setSelectedID(null);
+      }
     } finally {
       if (gen === loadGen) setLoading(false);
     }

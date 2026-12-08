@@ -16,9 +16,10 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { usePlugin } from "@opencode/plugin/gui";
+import { ServerSelect, useServerSelection, type ServerSelection } from "opencode-shared/gui";
 import { PlansRpc, type Initiative } from "./contract";
 import { useT } from "./i18n";
-import { builtinServer, globalTarget } from "./page";
+import { globalTarget } from "./page";
 import { closePlansOverlay, openPlansOverlay, overlayMode, plansOverlayOpen, type OverlayMode } from "./overlay-state";
 import type { PlansTarget } from "./view";
 import { PlansBody } from "./view";
@@ -41,9 +42,12 @@ const close = (): void => {
 export function PlansPill(props: { active: boolean }) {
   const ctx = usePlugin();
   const t = useT();
+  // Global surface: the server selector picks which server's plans.db loads;
+  // it persists per screen and falls back to the session server, then builtin.
+  const selection = useServerSelection("plans");
   const target = () => {
     if (!plansOverlayOpen()) return null;
-    const server = builtinServer(ctx);
+    const server = selection.server();
     return server ? globalTarget(server) : null;
   };
   const modes: readonly OverlayMode[] = ["work", "plans"];
@@ -67,7 +71,7 @@ export function PlansPill(props: { active: boolean }) {
         {(current) => (
           <Portal>
             <style>{CSS}</style>
-            <PlansModal target={() => current()} onClose={close} />
+            <PlansModal target={() => current()} onClose={close} selection={selection} />
           </Portal>
         )}
       </Show>
@@ -76,7 +80,7 @@ export function PlansPill(props: { active: boolean }) {
 }
 
 /** The overlay: scrim, header, and the shared PlansBody. */
-function PlansModal(props: { target: () => PlansTarget; onClose: () => void }) {
+function PlansModal(props: { target: () => PlansTarget; onClose: () => void; selection: ServerSelection }) {
   const ctx = usePlugin();
   const t = useT();
   const selection = initiativeSelection(ctx);
@@ -219,6 +223,12 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void }) {
         onKeyDown={trapTab}
       >
         <div class="plans-modal-head">
+          <ServerSelect
+            label={t("serverSelect.label")}
+            selection={props.selection}
+            fallback={t("server.fallback")}
+            class="plans-server-select"
+          />
           <ctx.ui.IconButton icon="close" label={t("close")} onClick={() => props.onClose()} />
         </div>
         <div class="plans-modal-body">

@@ -31,10 +31,14 @@
 .plans-modal-head {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--v2-border-border-muted);
+
+  .plans-server-select {
+    margin-right: auto;
+  }
 }
 
 .plans-modal-body {

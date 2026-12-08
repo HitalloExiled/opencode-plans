@@ -14,7 +14,7 @@
  */
 
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { WORK_ITEM_TRANSITIONS, type WorkMapEntry } from "./gui/contract.js";
 import { computeImplicitDeps, type FootprintItem } from "./work-footprint.js";
@@ -1177,15 +1177,24 @@ export function renderPlanFull(plan: Plan): string {
   return lines.join("\n");
 }
 
+export type DoctorServer = {
+  pid: number;
+  hostname: string;
+  appVersion?: string | undefined;
+  dbPath: string;
+};
+
 export type DoctorInfo = {
   dbPath: string;
   version: number;
   plans: number;
   steps: number;
   driver: "sqlite";
+  /** Which server process this is; lets `plans.doctor` show its identity. */
+  server: DoctorServer;
 };
 
-export function doctorInfo(store: Store): DoctorInfo {
+export function doctorInfo(store: Store, appVersion?: string): DoctorInfo {
   const count = (sql: string): number => {
     const row = store.db.prepare(sql).get() as { c?: number } | undefined;
     return row?.c ?? 0;
@@ -1196,6 +1205,12 @@ export function doctorInfo(store: Store): DoctorInfo {
     plans: count("SELECT COUNT(*) AS c FROM plans"),
     steps: count("SELECT COUNT(*) AS c FROM plan_steps"),
     driver: "sqlite",
+    server: {
+      pid: process.pid,
+      hostname: hostname(),
+      ...(appVersion ? { appVersion } : {}),
+      dbPath: plansDbPath(),
+    },
   };
 }
 
@@ -1207,6 +1222,7 @@ export function renderDoctor(info: DoctorInfo): string {
     `  version: ${info.version}`,
     `  plans:   ${info.plans}`,
     `  steps:   ${info.steps}`,
+    `  server:  pid ${info.server.pid}@${info.server.hostname}`,
   ].join("\n");
 }
 

@@ -378,7 +378,7 @@ export function doctorTool(ctx: Ctx) {
     async execute(): Promise<ToolResult> {
       try {
         const store = await requireStore();
-        const info = doctorInfo(store);
+        const info = doctorInfo(store, ctx.app.version);
         return { content: renderDoctor(info), metadata: { ...info } };
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));

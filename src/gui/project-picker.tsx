@@ -8,6 +8,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { ErrorBanner, LoadingRow } from "opencode-shared/gui";
+import { errorMessage } from "./errors";
 import { useT } from "./i18n";
 import projectPickerCss from "./project-picker.scss?inline";
 
@@ -53,7 +54,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
           })),
         ),
       )
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause: unknown) => setError(errorMessage(cause)))
       .finally(() => setLoading(false));
   });
 
@@ -79,7 +80,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
     setBusy(true);
     setError(null);
     void props.onConfirm(directory)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause: unknown) => setError(errorMessage(cause)))
       .finally(() => setBusy(false));
   };
 

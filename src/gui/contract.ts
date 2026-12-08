@@ -86,11 +86,21 @@ export type MoveInput = {
   sessionID: string;
 };
 
+/** Server-process identity the panel shows: which server this plugin runs on. */
+export type ServerBlock = {
+  pid: number;
+  hostname?: string | undefined;
+  appVersion: string;
+  dbPath: string;
+};
+
 export type Status = {
   driver: "sqlite" | "none";
   dbPath: string;
   version: number;
   error?: string | undefined;
+  /** Which server process answered; absent on older servers. */
+  server?: ServerBlock | undefined;
 };
 
 export type InitiativeRepo = {
@@ -670,11 +680,19 @@ export const moveInputSchema = Schema.Struct({
   locale: optString,
 });
 
+export const serverBlockSchema = Schema.Struct({
+  pid: Schema.Number,
+  hostname: optString,
+  appVersion: Schema.String,
+  dbPath: Schema.String,
+});
+
 export const statusSchema = Schema.Struct({
   driver: Schema.Union([Schema.Literal("sqlite"), Schema.Literal("none")]),
   dbPath: Schema.String,
   version: Schema.Number,
   error: optString,
+  server: Schema.optional(serverBlockSchema),
 });
 
 /**
