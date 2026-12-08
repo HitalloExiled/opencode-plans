@@ -911,7 +911,11 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                 ? ` · ${t("plans.total", total()!)}`
                 : ""}
             </span>
-            <ServerChip identity={serverIdentity()} class="plans-server-chip" />
+            {/* The global surface shows its origin through the head's
+                ServerSelect; a chip here would repeat it. */}
+            <Show when={!detached()}>
+              <ServerChip identity={serverIdentity()} class="plans-server-chip" />
+            </Show>
           </div>
           <div class="plans-actions">
             <ctx.ui.Switch
