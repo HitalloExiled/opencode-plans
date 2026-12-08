@@ -10,10 +10,10 @@
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show } from "solid-js";
 import { usePanel, usePlugin } from "@opencode/plugin/gui";
 import type { MountedSession, ServerRef } from "@opencode/plugin/gui";
-import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, StatusChip, type ChipTone } from "opencode-shared/gui";
+import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, ServerChip, StatusChip, useServerIdentity, type ChipTone } from "opencode-shared/gui";
 import { PlansRpc } from "./contract";
 import { executionFor, planTarget, sessionTarget } from "./execution";
-import type { Plan, PlanFlow, PlanStatus, PlanStep, StepStatus, WorkItemDetail } from "./contract";
+import type { Plan, PlanFlow, PlanStatus, PlanStep, StepStatus, Status, WorkItemDetail } from "./contract";
 import { errorMessage } from "./errors";
 import { useT } from "./i18n";
 import { openPlansOverlay, requestWorkItem } from "./overlay-state";
@@ -117,6 +117,18 @@ export function PlansBody(props: { target: () => PlansTarget }) {
       .then((value) => setFlowState(value as PlanFlow))
       .catch(() => undefined);
   });
+
+  // Server identity for the header chip: the routed (panel) or builtin (modal)
+  // server, plus the server-process block the status RPC reports.
+  const [serverStatus, setServerStatus] = createSignal<Status | undefined>(undefined);
+  createEffect(() => {
+    const rpc = target().server.client.rpc(PlansRpc);
+    void rpc
+      .status({}, rpcOptions())
+      .then((value) => setServerStatus(value))
+      .catch(() => undefined);
+  });
+  const serverIdentity = useServerIdentity(() => target().server, () => serverStatus()?.server);
 
   const changeFlow = async (next: PlanFlow) => {
     if (flow() === next) return;
@@ -878,6 +890,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                 ? ` · ${t("plans.total", total()!)}`
                 : ""}
             </span>
+            <ServerChip identity={serverIdentity()} class="plans-server-chip" />
           </div>
           <div class="plans-actions">
             <ctx.ui.Switch

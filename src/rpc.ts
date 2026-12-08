@@ -8,6 +8,7 @@
 
 import type { Plugin } from "@opencode/plugin";
 import type { RpcHandlers } from "@opencode/plugin/promise/rpc";
+import { hostname } from "node:os";
 import {
   PlansRpc,
   WORK_STATUS_ORDER,
@@ -253,6 +254,12 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         dbPath: plansDbPath(),
         version: store ? schemaVersion(store.db) : 0,
         ...(reason ? { error: reason } : {}),
+        server: {
+          pid: process.pid,
+          hostname: hostname(),
+          appVersion: ctx.app.version,
+          dbPath: plansDbPath(),
+        },
       };
     },
 
