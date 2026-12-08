@@ -8,6 +8,7 @@ import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { ErrorBanner, SHARED_CSS } from "opencode-shared/gui";
 import { PlansRpc, type Initiative, type WorkItem } from "./contract";
 import { DIALOG_SURFACE_CSS } from "./dialog-surface";
+import { errorMessage } from "./errors";
 import { useT } from "./i18n";
 import workItemDialogCss from "./work-item-dialog.scss?inline";
 
@@ -56,7 +57,7 @@ function WorkItemDialog(props: WorkItemDialogInput & { close: () => void }) {
         props.onCreated(result.item);
         props.close();
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause: unknown) => setError(errorMessage(cause)))
       .finally(() => setBusy(false));
   };
 

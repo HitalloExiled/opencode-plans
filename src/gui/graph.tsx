@@ -78,7 +78,7 @@ export function WorkGraph(props: {
       .rpc(PlansRpc)
       .getWorkGraph({ initiativeID })
       .then((value) => setGraph(value as WorkGraph))
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause: unknown) => setError(errorMessage(cause)))
       .finally(() => setLoading(false));
   });
 

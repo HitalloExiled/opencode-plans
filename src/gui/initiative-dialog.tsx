@@ -9,6 +9,7 @@ import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { ErrorBanner, SHARED_CSS } from "opencode-shared/gui";
 import { PlansRpc, type Initiative } from "./contract";
 import { DIALOG_SURFACE_CSS } from "./dialog-surface";
+import { errorMessage } from "./errors";
 import { useT } from "./i18n";
 import initiativeDialogCss from "./initiative-dialog.scss?inline";
 
@@ -55,7 +56,7 @@ function InitiativeDialog(props: InitiativeDialogInput & { close: () => void }) 
         props.onCreated(result.initiative);
         props.close();
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .catch((cause: unknown) => setError(errorMessage(cause)))
       .finally(() => setBusy(false));
   };
 
