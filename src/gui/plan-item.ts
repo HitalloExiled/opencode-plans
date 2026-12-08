@@ -6,6 +6,7 @@
 
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import type { Location } from "@opencode/schema/location";
+import { rpcErrorMessage } from "opencode-shared/gui";
 import { PlansRpc, type WorkItemDetail } from "./contract";
 import type { Translate } from "./execute";
 import { planContext } from "./plan-context";
@@ -81,7 +82,7 @@ export async function planWorkItem(input: {
         ctx.tabs.open({ server: target.server.id, id: existing.id }, { focus: true });
         return existing.id;
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = rpcErrorMessage(error);
         // The plan may live in a worktree a finished run already removed; give
         // it a fresh session in the repository instead of failing.
         if (!/location not found/i.test(message)) throw error;

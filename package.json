@@ -19,7 +19,7 @@
     "gui:watch": "vite --watch"
   },
   "dependencies": {
-    "opencode-shared": "github:HitalloExiled/opencode-shared#552fe10dac9c0f4e2e5ed7761998710d9192288b"
+    "opencode-shared": "github:HitalloExiled/opencode-shared#46cdbee13788b01f48bacaefa2381d459f56f4c1"
   },
   "devDependencies": {
     "@opencode/plugin": "2.2.0",
