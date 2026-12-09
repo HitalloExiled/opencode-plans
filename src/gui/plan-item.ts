@@ -10,7 +10,7 @@ import { rpcErrorMessage } from "opencode-shared/gui";
 import { PlansRpc, type WorkItemDetail } from "./contract";
 import type { Translate } from "./execute";
 import { planContext } from "./plan-context";
-import { pauseAgent } from "../flow-rules.js";
+import { PAUSE_AGENT } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
 import { repoForItem } from "../work-plan.js";
 import { sessionModel } from "./session-model.js";
@@ -33,26 +33,11 @@ export async function planWorkItem(input: {
   const repo = repoForItem(detail.initiative, detail.item.repoID ?? null);
   const directory = input.directory?.trim() || repo?.directory;
 
-  // The dedicated planner gets the contract from the persisted <plans-flow>
-  // message, so the seed only carries the item, the body and the save call.
-  // Native keeps the full prompt: it has no persisted role.
-  const flow = await target.server.client.rpc(PlansRpc).getFlow({});
-  const short = flow === "dedicated";
+  // The planner gets its contract from the persisted <plans-flow> message, so
+  // the seed only carries the item, the body and the save call.
   const prompt = plan
-    ? t(
-        short ? "work.replan.promptShort" : "work.replan.prompt",
-        detail.item.title,
-        detail.item.id,
-        plan.id,
-        plan.title,
-        body,
-      )
-    : t(
-        short ? "work.plan.promptShort" : "work.plan.prompt",
-        detail.item.title,
-        detail.item.id,
-        body,
-      );
+    ? t("work.replan.promptShort", detail.item.title, detail.item.id, plan.id, plan.title, body)
+    : t("work.plan.promptShort", detail.item.title, detail.item.id, body);
   // The repository, the initiative and the work map are per item: they belong
   // in the seed (a user message), never in the persisted <plans-flow> role.
   const seed = `${planContext(
@@ -92,7 +77,7 @@ export async function planWorkItem(input: {
 
   if (!directory) throw new Error(t("work.plan.error"));
 
-  const agent = pauseAgent(flow);
+  const agent = PAUSE_AGENT;
   const sessionContext: SessionContext = plan ? "replan" : "plan";
   const model = await sessionModel(target.server.client);
 

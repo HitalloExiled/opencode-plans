@@ -11,7 +11,7 @@
 import type { Context, MountedSession } from "@opencode/plugin/gui";
 import { PlansRpc, type Plan } from "./contract";
 import { errorMessage, toError } from "./errors";
-import { runAgent } from "../flow-rules.js";
+import { RUN_AGENT } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata } from "../session-context.js";
 import { sessionModel } from "./session-model.js";
 
@@ -71,26 +71,11 @@ export async function runPlan(input: {
         .catch(() => null)
     : null;
 
-  // The flow setting picks the agent (one tested mapping, `runAgent`). The
-  // dedicated agents get the contract from the persisted <plans-flow> message,
-  // so the seed only names the plan (and the item); the native flow has no
-  // persisted role and keeps the full prompt. A transient RPC failure (e.g.
-  // right after a plugin hot-reload) must not abort the execution: "native" is
-  // the default flow.
-  const flow = await target.client
-    .rpc(PlansRpc)
-    .getFlow({})
-    .catch(() => "native" as const);
-  const short = flow === "dedicated";
+  // The executor gets its contract from the persisted <plans-flow> message, so
+  // the seed only names the plan (and the item).
   const seed = detail
-    ? t(
-        short ? "execute.promptItemShort" : "execute.promptItem",
-        current.title,
-        current.id,
-        detail.item.title,
-        detail.item.id,
-      )
-    : t(short ? "execute.promptShort" : "execute.prompt", current.title, current.id);
+    ? t("execute.promptItemShort", current.title, current.id, detail.item.title, detail.item.id)
+    : t("execute.promptShort", current.title, current.id);
 
   // Where it runs: solo switches the repository to wi/<item>; parallel opens a
   // session in a worktree. A failure here falls back to the current session
@@ -110,7 +95,7 @@ export async function runPlan(input: {
   if (worktree) {
     const model = await sessionModel(target.client);
     const created = await target.client.session.create({
-      agent: runAgent(flow),
+      agent: RUN_AGENT,
       title: markSessionTitle(t("execute.worktreeTitle", current.title), "run"),
       metadata: sessionMetadata("run"),
       model,
@@ -128,7 +113,7 @@ export async function runPlan(input: {
   }
 
   const startIn = async (sid: string) => {
-    await target.client.session.switchAgent({ sessionID: sid, agent: runAgent(flow) });
+    await target.client.session.switchAgent({ sessionID: sid, agent: RUN_AGENT });
     await target.client.session.prompt({ sessionID: sid, text: seed });
   };
 
@@ -145,7 +130,7 @@ export async function runPlan(input: {
     if (!/location not found/i.test(message) || !directory) throw toError(error);
     const model = await sessionModel(target.client);
     const recovered = await target.client.session.create({
-      agent: runAgent(flow),
+      agent: RUN_AGENT,
       title: markSessionTitle(t("execute.worktreeTitle", current.title), "run"),
       metadata: sessionMetadata("run"),
       model,

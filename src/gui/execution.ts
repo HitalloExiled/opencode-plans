@@ -13,7 +13,7 @@ import { createEffect, createRoot, createSignal, onCleanup } from "solid-js";
 import { Schema } from "effect";
 import type { Context, MountedSession, Persisted, ServerRef } from "@opencode/plugin/gui";
 import { PlansRpc, type Plan } from "./contract";
-import { pauseAgent } from "../flow-rules.js";
+import { PAUSE_AGENT } from "../flow-rules.js";
 import { errorMessage } from "./errors";
 import { runPlan, type ExecutionTarget, type RunPlanResult, type Translate } from "./execute";
 import {
@@ -160,10 +160,9 @@ export function executionFor(ctx: Context, target: ExecutionTarget): ExecutionHa
           } catch (error) {
             console.warn("[plans] could not record the pause message", error);
           }
-          const flow = await target.client.rpc(PlansRpc).getFlow({});
           await target.client.session.switchAgent({
             sessionID: target.sessionID,
-            agent: pauseAgent(flow),
+            agent: PAUSE_AGENT,
           });
           // A plan the executor marked running goes back to active when paused, so it can be resumed.
           if (plan.status === "running") {

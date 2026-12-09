@@ -13,7 +13,6 @@ import {
   PlansRpc,
   WORK_STATUS_ORDER,
   type Plan,
-  type PlanFlow,
   type PlanResult,
   type Initiative,
   type InitiativeResult,
@@ -24,7 +23,6 @@ import {
   type WorkItem,
   type WorkItemDetail,
 } from "./gui/contract.js";
-import { getFlow, setFlow as persistFlow } from "./flow.js";
 import { DEFAULT_MODEL_KEY, parseStoredModel, resolveSessionModel } from "./session-model.js";
 import { sortWorkItems } from "./work-list.js";
 import { captureWorkItem } from "./work-capture.js";
@@ -460,16 +458,6 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
     setLocale: async (locale) => {
       await ctx.storage.set("locale", locale);
       return null;
-    },
-
-    getFlow: async () => getFlow() as PlanFlow,
-
-    setFlow: async (flow) => {
-      const next = persistFlow(flow as PlanFlow);
-      // Nothing to re-register: the agents carry no flow-dependent bytes any
-      // more. The next boundary (agent switch) or the `context` hook
-      // reconciliation delivers the role block with the new peer name.
-      return next;
     },
 
     listInitiatives: async () => {

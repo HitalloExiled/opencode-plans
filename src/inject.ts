@@ -60,19 +60,18 @@ const PLANS_FLOW_COMMON = [
 ];
 
 /**
- * The planner's role line names the agent that picks up implementation, which
- * depends on the flow: Build in native, Executor in dedicated. The planner's
- * own reminder (`PLANNER_REMINDER` in `plan-reminder.ts`) already says the
- * plan record is plans.db, not markdown — keep this block free of facts the
- * planner does not need (a clean slate avoids the model over-generalizing
- * "implement nothing" into a ban on work/plans/initiative tool calls).
+ * The planner's role line names the agent that picks up implementation: the
+ * Executor, the permanent peer of the flow. The planner's own reminder
+ * (`PLANNER_REMINDER` in `plan-reminder.ts`) already says the plan record is
+ * plans.db, not markdown — keep this block free of facts the planner does not
+ * need (a clean slate avoids the model over-generalizing "implement nothing"
+ * into a ban on work/plans/initiative tool calls).
  */
-export function plannerFlow(runAgentName: "build" | "executor"): string {
-  const peer = runAgentName === "executor" ? "Executor" : "Build";
+export function plannerFlow(): string {
   return [
     "Role: planner.",
     "- File edits are denied in this flow: edit, write and patch fail. The plan record is plans.db.",
-    `- The Plan-mode reminder above still governs: implement nothing and tell the user to switch to the ${peer} agent (or to run the plan from the Plans panel).`,
+    "- The Plan-mode reminder above still governs: implement nothing and tell the user to switch to the Executor agent (or to run the plan from the Plans panel).",
     "- Tools remain allowed in this role: initiative.*, work.*, plans.* are not implementation.",
     "- When the user states requirements, keep them in the plan under construction: add steps or amend it.",
   ].join("\n");
@@ -89,17 +88,12 @@ export const EXECUTOR_FLOW = [
 ].join("\n");
 
 /**
- * The flow block for `planner`/`executor`, in any flow setting. It is not
- * limited to the dedicated flow: the read-only contract belongs to the
- * agent, not to the switch, so a `planner` chosen by hand while the flow is
- * `native` must get the same bytes a dedicated-flow planner gets. `flow` only
- * names the peer agent in the planner's role line.
+ * The flow block for `planner`/`executor`. The read-only contract belongs to
+ * the agent id: a `planner` chosen by hand gets the same bytes the flow's
+ * planner gets.
  */
-export function plansFlowBlock(
-  agent: string | undefined,
-  runAgentName: "build" | "executor",
-): string | undefined {
-  const role = agent === "planner" ? plannerFlow(runAgentName) : agent === "executor" ? EXECUTOR_FLOW : undefined;
+export function plansFlowBlock(agent: string | undefined): string | undefined {
+  const role = agent === "planner" ? plannerFlow() : agent === "executor" ? EXECUTOR_FLOW : undefined;
   if (!role) return undefined;
   return [PLANS_FLOW_OPEN, ...PLANS_FLOW_COMMON, role, "</plans-flow>"].join("\n");
 }
@@ -145,9 +139,8 @@ export type FlowPatch = { text: string; at: number };
 export function plansFlowPatch(
   messages: readonly InjectMessage[],
   agent: string | undefined,
-  peer: "build" | "executor",
 ): FlowPatch | undefined {
-  const expected = plansFlowBlock(agent, peer);
+  const expected = plansFlowBlock(agent);
   if (!expected || lastFlowBlock(messages) === expected) return undefined;
   const at = messages.at(-1)?.role === "user" ? messages.length - 1 : messages.length;
   return { text: expected, at };
@@ -161,9 +154,8 @@ export function plansFlowPatch(
 export function applyPlansFlow(
   messages: InjectMessage[],
   agent: string | undefined,
-  peer: "build" | "executor",
 ): string | undefined {
-  const patch = plansFlowPatch(messages, agent, peer);
+  const patch = plansFlowPatch(messages, agent);
   if (!patch) return undefined;
   messages.splice(patch.at, 0, { role: "user", content: [{ type: "text", text: patch.text }] });
   return patch.text;

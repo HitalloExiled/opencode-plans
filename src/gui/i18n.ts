@@ -208,8 +208,6 @@ const EN = {
   "work.plan.blocked": "Depends on {0}, which is not merged yet",
   "work.plan": "Plan",
   "work.plan.title": "Plan: {0}",
-  "work.plan.prompt":
-    'Plan the work item "{0}" (id: {1}).\n\nThe body below is the need, not the implementation: decide how to build it.\n\n---\n{2}\n---\n\nDiscuss anything ambiguous and save the plan with plans.save, passing workItemID: "{1}" so the plan is linked to this item. Do not implement anything in this session.',
   "work.plan.promptShort":
     'Plan the work item "{0}" (id: {1}). The body below is the need; discuss anything ambiguous and save with plans.save({ workItemID: "{1}" }).\n\n---\n{2}\n---',
   "work.plan.context.title": "## Context",
@@ -241,8 +239,6 @@ const EN = {
   "work.replan.promptShort":
     'Replan the work item "{0}" (id: {1}); the plan "{3}" (id: {2}) already exists. Read it with plans.get and save the SAME plan with plans.save({ id: "{2}", workItemID: "{1}" }). The body below is the need.\n\n---\n{4}\n---',
   "work.replan.title": "Replan: {0}",
-  "work.replan.prompt":
-    'Replan the work item "{0}" (id: {1}).\n\nThe plan "{3}" (id: {2}) already exists: read it with plans.get, adjust how to build it (the body below is the need, not the implementation) and save the SAME plan with plans.save({ id: "{2}"; workItemID: "{1}" }). Do not create another plan; an item has one. If the plan was done, the new body reopens it as active.\n\n---\n{4}\n---\n\nDo not implement anything in this session.',
   "work.ai.create.title": "Create item with AI",
   "work.ai.edit.title": "Edit item with AI",
   "work.ai.create.button": "New item with AI",
@@ -251,12 +247,8 @@ const EN = {
   "work.ai.edit.dialog.title": "Edit item with AI",
   "work.ai.dialog.hint":
     "The session opens in the chosen OpenCode project. The agent creates or edits the item with the work tools; you describe what you need.",
-  "work.ai.create.prompt":
-    'Create a work item in the initiative (id: {0}).\n\nAsk the user for a short title and the need (what needs to exist, why, and what counts as done). The need is not a plan: no steps, the plan decides how.\n\nWhen you have the title and the need, create the item with work.save({ initiativeID: "{0}", title: "...", body: "..." }). Do not implement anything in this session.',
   "work.ai.create.promptShort":
     'Create a work item in the initiative (id: {0}): ask the user for the title and the need, then create it with work.save({ initiativeID: "{0}" }).',
-  "work.ai.edit.prompt":
-    'Edit the work item "{0}" (id: {1}).\n\nReview the whole item — title, body, status and blockers — together with the initiative context above. You are an assistant: help the user with refining it, with improvements and by pointing out contradictions. You suggest; the user decides. Ask the user how you can help, then update the item with work.update({ id: "{1}" }), passing the fields that change.\n\nDo not implement anything in this session.',
   "work.ai.edit.promptShort":
     'Edit the work item "{0}" (id: {1}): review the whole item and initiative context; as an assistant, help refine, suggest improvements and point out contradictions (you suggest, the user decides), then ask how you can help and update it with work.update({ id: "{1}" }).',
   "work.ai.context.item": 'Item: "{0}" (id: {1})',
@@ -317,7 +309,6 @@ const EN = {
   "filter.active": "Active",
   "filter.done": "Done",
   "filter.all": "All",
-  "flow.experimental": "Experimental agents flow",
   "filter.projects.label": "Projects",
   "filter.projects.placeholder": "All initiatives",
   "filter.clear": "Clear",
@@ -371,10 +362,6 @@ const EN = {
   "toast.updateError": "Could not update the plan",
   "toast.executing": "Executing plan…",
   "toast.executeError": "Could not start the plan",
-  "execute.prompt":
-    'Execute or resume the plan "{0}" (id: {1}) from where it is. If the plan is not already in the conversation, read it with plans.get; otherwise use the text and step ids you already have. Do the remaining steps and mark each with plans.update ("doing" then "done"). The plan is the source of truth: do not replan or rewrite the body. When every step is done and nothing is blocked, do not close the work item: summarize the result and say it is ready for acceptance; the item stays doing, since done and dropped are the user\'s call.',
-  "execute.promptItem":
-    'Execute or resume the plan "{0}" (id: {1}), which serves the work item "{2}" (id: {3}), from where it is. If the plan is not already in the conversation, read it with plans.get; otherwise use the text and step ids you already have. Do the remaining steps and mark each with plans.update ("doing" then "done"). The plan is the source of truth: do not replan or rewrite the body. When every step is done and nothing is blocked, do not close the work item: summarize the result and say it is ready for acceptance; the item stays doing, since done and dropped are the user\'s call.',
   "execute.promptShort": 'Execute or resume the plan "{0}" (id: {1}).',
   "execute.promptItemShort": 'Execute or resume the plan "{0}" (id: {1}) for the work item "{2}" (id: {3}).',
   "execute.branch": "Running on {0}",
@@ -595,8 +582,6 @@ const PT: Record<keyof typeof EN, string> = {
   "work.plan.blocked": "Depende de {0}, que ainda não foi mergeado",
   "work.plan": "Planejar",
   "work.plan.title": "Planejar: {0}",
-  "work.plan.prompt":
-    'Planeje o work item "{0}" (id: {1}).\n\nO corpo abaixo é a necessidade, não a implementação: decida o como.\n\n---\n{2}\n---\n\nDiscuta o que estiver ambíguo e salve o plano com plans.save, passando workItemID: "{1}" para vincular o plano a este item. Não implemente nada nesta sessão.',
   "work.plan.promptShort":
     'Planeje o work item "{0}" (id: {1}). O corpo abaixo é a necessidade; discuta o que estiver ambíguo e salve com plans.save({ workItemID: "{1}" }).\n\n---\n{2}\n---',
   "work.plan.error": "Não foi possível abrir a sessão de planejamento.",
@@ -617,8 +602,6 @@ const PT: Record<keyof typeof EN, string> = {
   "work.replan.promptShort":
     'Replaneje o work item "{0}" (id: {1}); o plano "{3}" (id: {2}) já existe. Leia com plans.get e salve o MESMO plano com plans.save({ id: "{2}", workItemID: "{1}" }). O corpo abaixo é a necessidade.\n\n---\n{4}\n---',
   "work.replan.title": "Replanejar: {0}",
-  "work.replan.prompt":
-    'Replaneje o work item "{0}" (id: {1}).\n\nO plano "{3}" (id: {2}) já existe: leia-o com plans.get, ajuste o como (o corpo abaixo é a necessidade, não a implementação) e salve o MESMO plano com plans.save({ id: "{2}"; workItemID: "{1}" }). Não crie outro plano; um item tem um plano só. Se o plano estava concluído, o novo corpo o reabre como ativo.\n\n---\n{4}\n---\n\nNão implemente nada nesta sessão.',
   "work.ai.create.title": "Criar item com IA",
   "work.ai.edit.title": "Editar item com IA",
   "work.ai.create.button": "Novo item com IA",
@@ -627,12 +610,8 @@ const PT: Record<keyof typeof EN, string> = {
   "work.ai.edit.dialog.title": "Editar item com IA",
   "work.ai.dialog.hint":
     "A sessão abre no projeto do OpenCode escolhido. O agente cria ou edita o item com as ferramentas de trabalho; você descreve o que precisa.",
-  "work.ai.create.prompt":
-    'Crie um work item na iniciativa (id: {0}).\n\nPergunte ao usuário por um título curto e a necessidade (o que precisa existir, por quê e o que conta como resolvido). A necessidade não é um plano: sem passos, o plano decide o como.\n\nQuando tiver o título e a necessidade, crie o item com work.save({ initiativeID: "{0}", title: "...", body: "..." }). Não implemente nada nesta sessão.',
   "work.ai.create.promptShort":
     'Crie um work item na iniciativa (id: {0}): pergunte ao usuário pelo título e a necessidade, então crie com work.save({ initiativeID: "{0}" }).',
-  "work.ai.edit.prompt":
-    'Edite o work item "{0}" (id: {1}).\n\nRevise o item inteiro — título, necessidade, status e bloqueios — com o contexto da iniciativa acima. Você é um assistente: ajude o usuário com o refinamento, com melhorias e apontando contradições. Você sugere; o usuário decide. Pergunte ao usuário como pode ajudar e atualize o item com work.update({ id: "{1}" }), passando os campos que mudam.\n\nNão implemente nada nesta sessão.',
   "work.ai.edit.promptShort":
     'Edite o work item "{0}" (id: {1}): revise o item inteiro e o contexto da iniciativa; como assistente, ajude a refinar, sugira melhorias e aponte contradições (você sugere, o usuário decide), depois pergunte ao usuário como pode ajudar e atualize com work.update({ id: "{1}" }).',
   "work.ai.context.item": 'Item: "{0}" (id: {1})',
@@ -704,7 +683,6 @@ const PT: Record<keyof typeof EN, string> = {
   "filter.active": "Ativos",
   "filter.done": "Concluídos",
   "filter.all": "Todos",
-  "flow.experimental": "Fluxo experimental de agentes",
   "filter.projects.label": "Projetos",
   "filter.projects.placeholder": "Todas as iniciativas",
   "filter.clear": "Limpar",
@@ -758,10 +736,6 @@ const PT: Record<keyof typeof EN, string> = {
   "toast.updateError": "Não foi possível atualizar o plano",
   "toast.executing": "Executando plano…",
   "toast.executeError": "Não foi possível iniciar o plano",
-  "execute.prompt":
-    'Execute ou retome o plano "{0}" (id: {1}) do ponto atual. Se o plano ainda não estiver na conversa, leia com plans.get; caso contrário, use o texto e os IDs que você já tem. Faça os passos restantes e marque cada um com plans.update ("doing" e depois "done"). O plano é a fonte da verdade: não replaneje nem reescreva o body. Quando todos os passos estiverem concluídos e nada estiver bloqueado, não feche o work item: resuma o resultado e diga que está pronto para aceite; o item continua doing, porque done e dropped são decisão do usuário.',
-  "execute.promptItem":
-    'Execute ou retome o plano "{0}" (id: {1}), que atende ao work item "{2}" (id: {3}), do ponto atual. Se o plano ainda não estiver na conversa, leia com plans.get; caso contrário, use o texto e os IDs que você já tem. Faça os passos restantes e marque cada um com plans.update ("doing" e depois "done"). O plano é a fonte da verdade: não replaneje nem reescreva o body. Quando todos os passos estiverem concluídos e nada estiver bloqueado, não feche o work item: resuma o resultado e diga que está pronto para aceite; o item continua doing, porque done e dropped são decisão do usuário.',
   "execute.promptShort": 'Execute ou retome o plano "{0}" (id: {1}).',
   "execute.promptItemShort": 'Execute ou retome o plano "{0}" (id: {1}) para o work item "{2}" (id: {3}).',
   "execute.branch": "Rodando em {0}",

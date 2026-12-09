@@ -32,8 +32,7 @@ import { INITIATIVE_NAMESPACE, createInitiativeTool, getInitiativeTool, listInit
 import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool } from "./work.js";
 import { MERGE_NAMESPACE, mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } from "./merge.js";
 import { registerAgents } from "./src/agents.js";
-import { getFlow } from "./src/flow.js";
-import { planMessageAgents, runAgent, flowDeliveries, type FlowEvent } from "./src/flow-rules.js";
+import { PLAN_MESSAGE_AGENTS, flowDeliveries, type FlowEvent } from "./src/flow-rules.js";
 import { applyPlanReminder } from "./src/plan-reminder.js";
 import { PlansRpc } from "./src/gui/contract.js";
 import { notificationLocale, tn, type NotificationLocale } from "./src/notifications.js";
@@ -135,11 +134,11 @@ async function registerCommand(ctx: Ctx) {
         const locale = await commandLocale(ctx);
         try {
           const messages = await ctx.session.context({ sessionID });
-          // Native flow captures only the Plan agent, exactly like before the
-          // dedicated agents existed; dedicated also accepts the planner.
+          // Capture accepts the Plan agent and the planner: the planner can be
+          // selected by hand, and that is not an agent switch.
           const captured = findLastPlanMessage(messages as unknown as SessionMessageLike[], {
             requireSteps: true,
-            agents: planMessageAgents(getFlow()),
+            agents: PLAN_MESSAGE_AGENTS,
           });
           if (!captured) {
             await ctx.session.synthetic({
@@ -282,10 +281,10 @@ function workItemsText(store: Store, directory: string): string | undefined {
 }
 
 /**
- * The system/reminder/role layer, pure (no DB, no `ctx`): given the agent and
- * the flow, decides the routing rule, the Plan reminder and the `<plans-flow>`
- * role. Kept apart from `onContext` so the agent x flow matrix is
- * unit-testable without a database — this is the layer the incident broke.
+ * The system/reminder/role layer, pure (no DB, no `ctx`): given the agent, it
+ * decides the routing rule, the Plan reminder and the `<plans-flow>` role.
+ * Kept apart from `onContext` so the agent matrix is unit-testable without a
+ * database — this is the layer the incident broke.
  *
  * Both the reminder and the role are reconciled against the history: spliced
  * only when missing, so a steady-state request pays nothing for them. When a
@@ -296,13 +295,12 @@ function workItemsText(store: Store, directory: string): string | undefined {
  */
 export function applyContextLayers(
   agent: string | undefined,
-  flow: ReturnType<typeof getFlow>,
   system: Array<{ type: "text"; text: string }>,
   messages: InjectMessage[],
 ): { role?: string; reminder?: string } {
-  // The read-only contract replicates Plan mode for the planner, in either
-  // flow: the same reminder the core injects before the prompt, reconciled
-  // per request so a compaction or revert cannot strip it.
+  // The read-only contract replicates Plan mode for the planner: the same
+  // reminder the core injects before the prompt, reconciled per request so a
+  // compaction or revert cannot strip it.
   //
   // Persisting it is safe because our bytes differ from the core's: the
   // core's reconciler only recognizes its own `enter`/`leave` texts and
@@ -315,7 +313,7 @@ export function applyContextLayers(
   // bytes. Every other agent (plan, build, subagents) gets the routing rule
   // instead: it is constant and re-pushed VERBATIM, which keeps the head of
   // the prompt byte-identical.
-  const role = applyPlansFlow(messages, agent, runAgent(flow));
+  const role = applyPlansFlow(messages, agent);
   if (!isFlowAgent(agent)) pushRoutingRule(system);
   return { role, reminder };
 }
@@ -345,7 +343,6 @@ async function onContext(ctx: Ctx, event: SessionContext) {
   // Outside the try/catch: a broken database must not drop the rule.
   const { role, reminder } = applyContextLayers(
     agent,
-    getFlow(),
     event.system,
     event.messages as InjectMessage[],
   );
@@ -452,7 +449,7 @@ function startFlowWatcher(ctx: Ctx): void {
           event.type === "session.created"
             ? { type: event.type, sessionID: event.data.sessionID, agent: event.data.agent }
             : { type: event.type, sessionID: event.data.sessionID, agent: event.data.agent, previous: event.data.previous };
-        const texts = flowDeliveries(flowEvent, getFlow());
+        const texts = flowDeliveries(flowEvent);
         for (const text of texts) {
           try {
             await ctx.session.synthetic({ sessionID: flowEvent.sessionID, text, resume: false });

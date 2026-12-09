@@ -5,7 +5,7 @@
  * `Error` on a failed call: it throws a plain object shaped like
  * `{ type, message, data? }` (a `RpcError`/`RpcInternalError`). A bare
  * `String(cause)` on that object stringifies to `"[object Object]"`, which is
- * what a flaky `executionBegin`/`getWorkItem`/`getFlow` call showed in the
+ * what a flaky `executionBegin`/`getWorkItem`/`move` call showed in the
  * toast. Every catch that renders a toast or an inline error must go through
  * this helper instead of inlining `instanceof Error ? ... : String(...)`.
  */
