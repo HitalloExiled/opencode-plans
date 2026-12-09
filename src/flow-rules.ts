@@ -1,31 +1,26 @@
 /**
- * Pure mapping from the flow setting to the concrete agent ids. Kept apart from
- * `flow.ts` (which touches the filesystem) so the GUI and the capture path can
- * share one rule and the mapping is unit-tested.
+ * The permanent agent mapping of the plans flow and the boundary deliveries.
+ *
+ * The dedicated agents graduated from experimental and are the only behavior:
+ * Execute runs the plugin's `executor`, Pause returns `planner`. Kept apart
+ * from the rest of the plugin so the GUI and the capture path share one rule.
  */
 
-import type { PlanFlow } from "./gui/contract.js";
 import { plansFlowBlock } from "./inject.js";
 import { leave, PLANNER_REMINDER } from "./plan-reminder.js";
 
 /** The agent a run switches the session to. */
-export function runAgent(flow: PlanFlow): "build" | "executor" {
-  return flow === "dedicated" ? "executor" : "build";
-}
+export const RUN_AGENT = "executor" as const;
 
 /** The agent a pause returns the session to. */
-export function pauseAgent(flow: PlanFlow): "plan" | "planner" {
-  return flow === "dedicated" ? "planner" : "plan";
-}
+export const PAUSE_AGENT = "planner" as const;
 
 /**
- * Agent ids whose messages `/save-plan` accepts. `planner` is captured in
- * either flow: it is not a flow switch, it is a session that can have a
- * `planner` agent selected by hand with the switch off.
+ * Agent ids whose messages `/save-plan` accepts. `planner` is included even
+ * though runs go to `executor`: a session can have `planner` selected by hand,
+ * and that is not a flow switch.
  */
-export function planMessageAgents(_flow: PlanFlow): readonly string[] {
-  return ["plan", "planner"];
-}
+export const PLAN_MESSAGE_AGENTS: readonly string[] = ["plan", "planner"];
 
 /**
  * The session-boundary events the flow contract reacts to.
@@ -47,13 +42,8 @@ export type FlowEvent =
  *   leaving it persists `leave` (only when our reminder is the one being
  *   left — the core owns the native `plan` reminder), and entering a flow
  *   agent persists its role.
- *
- * A flow toggle mid-session does not re-deliver on its own: the next
- * boundary (a switch) or the `context` hook reconciliation delivers the
- * block with the new peer name, and the old block stays cached history.
  */
-export function flowDeliveries(event: FlowEvent, flow: PlanFlow): string[] {
-  const peer = runAgent(flow);
+export function flowDeliveries(event: FlowEvent): string[] {
   const texts: string[] = [];
   if (event.type === "session.created") {
     if (event.agent === "planner") texts.push(PLANNER_REMINDER);
@@ -61,7 +51,7 @@ export function flowDeliveries(event: FlowEvent, flow: PlanFlow): string[] {
     if (event.agent === "planner") texts.push(PLANNER_REMINDER);
     else if (event.previous === "planner") texts.push(leave);
   }
-  const role = plansFlowBlock(event.agent, peer);
+  const role = plansFlowBlock(event.agent);
   if (role) texts.push(role);
   return texts;
 }

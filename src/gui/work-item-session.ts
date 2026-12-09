@@ -9,7 +9,7 @@ import type { Context, ServerRef } from "@opencode/plugin/gui";
 import type { Location } from "@opencode/schema/location";
 import { PlansRpc, type Initiative, type WorkItemDetail, type WorkMapEntry } from "./contract";
 import type { Translate } from "./execute";
-import { pauseAgent } from "../flow-rules.js";
+import { PAUSE_AGENT } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
 import { workItemContext } from "./work-item-context";
 import { sessionModel } from "./session-model.js";
@@ -33,12 +33,8 @@ export async function openWorkItemSession(input: {
 }): Promise<string> {
   const { ctx, target, initiative, map, item, t, directory, action } = input;
 
-  // The dedicated planner gets the contract from the persisted <plans-flow>
-  // message, so the seed only carries the context and the save/update call.
-  // Native keeps the full prompt: it has no persisted role.
-  const flow = await target.server.client.rpc(PlansRpc).getFlow({});
-  const short = flow === "dedicated";
-
+  // The planner gets its contract from the persisted <plans-flow> message, so
+  // the seed only carries the context and the save/update call.
   const context = workItemContext(
     {
       repo: directory,
@@ -53,17 +49,17 @@ export async function openWorkItemSession(input: {
 
   let prompt: string;
   if (action === "create") {
-    prompt = short ? t("work.ai.create.promptShort", initiative.id, context) : t("work.ai.create.prompt", initiative.id, context);
+    prompt = t("work.ai.create.promptShort", initiative.id, context);
   } else {
     if (!item) throw new Error(t("work.ai.error"));
-    prompt = short ? t("work.ai.edit.promptShort", item.title, item.id, context) : t("work.ai.edit.prompt", item.title, item.id, context);
+    prompt = t("work.ai.edit.promptShort", item.title, item.id, context);
   }
 
   // The repository, the initiative and the work map are per item: they belong
   // in the seed (a user message), never in the persisted <plans-flow> role.
   const seed = `${context}\n\n${prompt}`;
 
-  const agent = pauseAgent(flow);
+  const agent = PAUSE_AGENT;
   const sessionContext: SessionContext = action === "create" ? "work-item-create" : "work-item-edit";
   const model = await sessionModel(target.server.client);
 

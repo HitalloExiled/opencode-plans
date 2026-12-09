@@ -8,8 +8,7 @@
  */
 
 import type { Plugin } from "@opencode/plugin";
-import { getFlow } from "./flow.js";
-import { runAgent } from "./flow-rules.js";
+import { RUN_AGENT } from "./flow-rules.js";
 import { notificationLocale, tn, type NotificationLocale } from "./notifications.js";
 import { integrationBranch, runPaths } from "./run-engine.js";
 import { markSessionTitle, sessionMetadata } from "./session-context.js";
@@ -49,7 +48,7 @@ export async function ensureMergeSession(
   const locale = await engineLocale(ctx);
   const model = await resolveSessionModel(ctx);
   const session = await ctx.session.create({
-    agent: runAgent(getFlow()),
+    agent: RUN_AGENT,
     title: markSessionTitle(tn(locale, "run.merge.title", run.id.slice(0, 8)), "merge"),
     metadata: sessionMetadata("merge"),
     model,
@@ -116,7 +115,7 @@ export async function wakeManualMerge(
   const locale = await engineLocale(ctx);
   const model = await resolveSessionModel(ctx);
   const session = await ctx.session.create({
-    agent: runAgent(getFlow()),
+    agent: RUN_AGENT,
     title: markSessionTitle(tn(locale, "run.merge.manualTitle", target.split("/").pop() || target), "merge"),
     metadata: sessionMetadata("merge"),
     model,

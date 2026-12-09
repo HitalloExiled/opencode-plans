@@ -101,21 +101,18 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   load-bearing sentence first; parameter descriptions stay ≤6 words.
   `test/inject.test.ts` enforces all three (`plans.save` keeps the Plan-mode
   permission, `plans.update` the call shape).
-- **Two agent flows, toggled by the "Experimental agents flow" switch in the GUI and stored server-side — and that switch
-  decides only which agent ids Execute/Pause use, nothing else.** `flow.json`
-  next to `plans.db` (RPC `getFlow`/`setFlow`, cached in memory) holds `native`
-  (default) or `dedicated`. `native` maps execute -> `build`, pause -> `plan`;
-  `dedicated` maps execute -> `executor`, pause -> `planner`. `/save-plan`
-  accepts `plan` and `planner` in both flows — it is not an agent switch.
-  The read-only contract (reminder + `<plans-flow>` message, see below) is a
-  property of the **agent id**, not the flow: a `planner` selected by hand
-  while the switch is off still gets the same bytes as a dedicated-flow
-  planner. The flow is read only to pick the *name* of the peer agent inside
-  the planner's role text (Build in native, Executor in dedicated;
-  `runAgent(flow)`). This used to be gated by flow and caused an incident: a
-  manually-selected `planner` with the switch off ran with no reminder, no
-  `<plans-flow>` block and no shell guardrail, and implemented+committed+pushed
-  code — see `applyContextLayers` in `index.ts` and `test/context-e2e.test.ts`.
+- **The dedicated agents are the permanent flow — there is no switch and no
+  `flow.json`.** Execute always switches the session to `executor`, Pause always
+  returns it to `planner` (`RUN_AGENT`/`PAUSE_AGENT` in `src/flow-rules.ts`).
+  `/save-plan` accepts `plan` and `planner` — the planner is not an agent
+  switch: it is a session that can have `planner` selected by hand. The
+  read-only contract (reminder + `<plans-flow>` message, see below) is a
+  property of the **agent id**: a `planner` selected by hand gets the same bytes
+  the flow's planner gets. This used to be gated by a flow switch and caused an
+  incident: a manually-selected `planner` with the switch off ran with no
+  reminder, no `<plans-flow>` block and no shell guardrail, and
+  implemented+committed+pushed code — see `applyContextLayers` in `index.ts`
+  and `test/context-e2e.test.ts`.
 - **`planner` is Plan and `executor` is Build, replicated by behavior.** Both
   live in `src/agents.ts` (registered with `ctx.agent.transform`; `update`
   upserts). They copy the native descriptions and carry **no `system` prompt**:
@@ -161,18 +158,15 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 - **The extension is a persisted `<plans-flow>` message — not a system, not a
   per-request tail block.** `src/inject.ts` still holds the shared contract
   (save in the same turn, one plan per request, step tracking) plus the
-  per-agent role (`plannerFlow(runAgentName)`, `EXECUTOR_FLOW`) as
-  `plansFlowBlock`; `flowDeliveries` (`src/flow-rules.ts`) picks the bytes for
-  each boundary event, and `index.ts` persists them (via
-  `ctx.session.synthetic`) and reconciles a missing one in the `context`
-  hook. **Dedicated seeds are short on purpose**: execute names only the plan
-  (and the work item), plan/replan names the item, the body and the
-  `plans.save` call; the persisted role carries the rest. The native flow
-  keeps the long prompts (`execute.prompt*`, `work.plan.prompt`,
-  `work.replan.prompt`). A planner <-> executor switch re-prefills nothing
-  from this layer: the head stays identical and only the new role block is
-  evaluated. A flow toggle (`setFlow`) re-registers nothing — the next
-  boundary or the reconciler delivers the role with the new peer name.
+  per-agent role (`plannerFlow()`, `EXECUTOR_FLOW`) as `plansFlowBlock`;
+  `flowDeliveries` (`src/flow-rules.ts`) picks the bytes for each boundary
+  event, and `index.ts` persists them (via `ctx.session.synthetic`) and
+  reconciles a missing one in the `context` hook. **The seeds are short on
+  purpose**: execute names only the plan (and the work item), plan/replan
+  names the item, the body and the `plans.save` call; the persisted role
+  carries the rest. A planner <-> executor switch re-prefills nothing from
+  this layer: the head stays identical and only the new role block is
+  evaluated.
 - **Saving is the expected behavior, not a permission.** The routing rule says
   it imperatively and spells out that the core Plan-mode reminder about "plan
   files" does not cover `plans.save`/`plans.update` (it means markdown under
@@ -418,15 +412,12 @@ failed merge, cancel) with a fake agent over real repositories.
 The renderer owns Execute/Pause (`runPlan`, the pause path); no API call drives
 them, so verify the wiring by hand after touching the flow:
 
-1. Switch **off** (native): Execute a plan -> the session agent becomes
-   **Build**; Pause -> **Plan**.
-2. Switch **on** (experimental): Execute -> **Executor**; Pause -> **Planner**.
-3. Toggle **during** a run: Pause reads the flow at click time, so it follows
-   the switch (documented behavior; pin it at run start if that ever changes).
-4. `flow.json` survives a plugin reload and a service restart.
+1. Execute a plan -> the session agent becomes **Executor**; Pause -> **Planner**.
+2. There is no switch and no `flow.json`: the mapping is permanent
+   (`RUN_AGENT`/`PAUSE_AGENT` in `src/flow-rules.ts`).
 
-The agent ids themselves are covered by `test/flow-rules.test.ts` (`runAgent`,
-`pauseAgent`, `planMessageAgents`); only the click stays manual.
+The agent ids themselves are covered by `test/flow-rules.test.ts` (`RUN_AGENT`,
+`PAUSE_AGENT`, `PLAN_MESSAGE_AGENTS`); only the click stays manual.
 
 ## When the desktop is worth it (and when it is not)
 
@@ -501,11 +492,11 @@ bun test plugins/plans/test
 - `test/capture.test.ts` — plan-message capture (pure functions).
 - `test/inject.test.ts` — routing rule byte-identity, plans-flow block text,
   tail block, compaction detection and the tool-description budget.
-- `test/context-e2e.test.ts` — agent x flow matrix: `system` stays empty for
-  flow agents, the role/reminder are delivered once and reconciled (a switch
-  delivers only the new role; a compaction or a stale flow re-delivers).
-- `test/flow.test.ts` — flow persistence + `flowDeliveries` boundary matrix
-  (created / agent.selected: enter, leave, role per peer).
+- `test/context-e2e.test.ts` — agent matrix: `system` stays empty for flow
+  agents, the role/reminder are delivered once and reconciled (a switch
+  delivers only the new role; a compaction re-delivers).
+- `test/flow-rules.test.ts` — the permanent agent mapping + `flowDeliveries`
+  boundary matrix (created / agent.selected: enter, leave, role per agent).
 
 Uses `bun test` (Bun's built-in runner).
 
