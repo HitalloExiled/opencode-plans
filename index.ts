@@ -48,6 +48,7 @@ import {
   listManualMergeRepos,
   listWorkItems,
   planProgress,
+  rehomePlansForSession,
   requireStore,
   resolveInitiative,
   savePlan,
@@ -424,6 +425,22 @@ async function onContext(ctx: Ctx, event: SessionContext) {
 const FLOW_WATCHER_KEY = "opencode-plans.flowWatcher";
 
 /**
+ * A session that moved to another project takes its plans along: the stamp says
+ * where the session lives, not who wrote the plan. Silent by design — the panel
+ * is the only audience, through plan-change.
+ */
+async function rehomePlans(sessionID: string, projectID: string, directory: string): Promise<void> {
+  try {
+    const store = await requireStore();
+    for (const planID of rehomePlansForSession(store.db, sessionID, projectID, directory)) {
+      emitPlanChange({ sessionID, planID });
+    }
+  } catch (error) {
+    console.error(`[plans] could not re-home plans of ${sessionID}: ${errorText(error)}`);
+  }
+}
+
+/**
  * Delivers the flow contract at session boundaries — creation and agent
  * switches — by persisting it as synthetic messages. The core's Plan plugin
  * does exactly this for its own reminder, and this is what keeps a switch
@@ -431,19 +448,33 @@ const FLOW_WATCHER_KEY = "opencode-plans.flowWatcher";
  * never a per-request tax. The `context` hook's reconciliation is the safety
  * net for the rare case where a write lands late or a compaction drops it.
  *
- * The global flag guards hot reloads: the process survives, so an old plugin
- * instance's watcher would otherwise deliver every boundary twice.
+ * Hot reload keeps the process alive, so an older plugin instance's watcher
+ * loop may still be parked on its event stream. A generation stamp lets a
+ * reloaded instance take over: it bumps the stamp and subscribes again, and the
+ * stale loop notices the mismatch on its next event and exits. That keeps
+ * exactly-once delivery while still picking up event types added after a
+ * reload — a boolean flag would freeze the watcher on the first load's types.
  */
 function startFlowWatcher(ctx: Ctx): void {
   const global = globalThis as typeof globalThis & { [key: string]: unknown };
-  if (global[FLOW_WATCHER_KEY] === true) return;
-  global[FLOW_WATCHER_KEY] = true;
+  const previous = global[FLOW_WATCHER_KEY] as { generation: number } | undefined;
+  const generation = (previous?.generation ?? 0) + 1;
+  global[FLOW_WATCHER_KEY] = { generation };
   void (async () => {
     try {
       const events = ctx.event.subscribe({
-        types: ["session.created", "session.agent.selected"],
+        types: ["session.created", "session.agent.selected", "session.moved"],
       });
       for await (const event of events) {
+        // A reloaded plugin instance took over; this stale loop must not
+        // deliver the boundary again.
+        const current = global[FLOW_WATCHER_KEY] as { generation: number } | undefined;
+        if (current?.generation !== generation) return;
+
+        if (event.type === "session.moved") {
+          await rehomePlans(event.data.sessionID, event.data.projectID, event.data.location.directory);
+          continue;
+        }
         if (event.type !== "session.created" && event.type !== "session.agent.selected") continue;
         const flowEvent: FlowEvent =
           event.type === "session.created"

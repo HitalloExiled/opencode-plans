@@ -12,19 +12,25 @@ const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
   countPlans,
+  createInitiative,
+  createRun,
+  createRunItem,
   deletePlan,
   deriveStatus,
   extractTitle,
   getPlan,
   initSchema,
+  inActiveRun,
   listPlans,
   SCHEMA_VERSION,
   movePlan,
   parseSteps,
   planProgress,
+  rehomePlansForSession,
   renderPlanFull,
   savePlan,
   schemaVersion,
+  setRunStatus,
   setStep,
   updatePlan,
   type Db,
@@ -478,5 +484,134 @@ describe("plan lifecycle", () => {
     const db = open();
     const result = savePlan(db, { ...base, body: "   " });
     expect(result.ok).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Re-home: a session that changed project takes its plans             */
+/* ------------------------------------------------------------------ */
+
+const newProject = { projectID: "project-2", projectDirectory: "/tmp/project-2" };
+
+describe("rehomePlansForSession", () => {
+  test("re-stamps the project and directory, leaving session and steps alone", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    const first = setStep(db, { id: created.plan.id, stepID: "s1", status: "done" });
+    if (!first.ok) throw new Error(first.error);
+
+    expect(rehomePlansForSession(db, base.sessionID, newProject.projectID, newProject.projectDirectory)).toEqual([
+      created.plan.id,
+    ]);
+
+    const plan = getPlan(db, created.plan.id);
+    expect(plan?.project_id).toBe(newProject.projectID);
+    expect(plan?.project_directory).toBe(newProject.projectDirectory);
+    expect(plan?.session_id).toBe(base.sessionID);
+    expect(plan?.steps.map((step) => [step.text, step.status])).toEqual([
+      ["One", "done"],
+      ["Two", "todo"],
+    ]);
+  });
+
+  test("touches only the plans of the moved session", () => {
+    const db = open();
+    const moved = savePlan(db, { ...base, body: "# Moved\n" });
+    const other = savePlan(db, { ...base, sessionID: "session-2", body: "# Stayed\n" });
+    if (!moved.ok) throw new Error(moved.error);
+    if (!other.ok) throw new Error(other.error);
+
+    const rehomed = rehomePlansForSession(db, base.sessionID, newProject.projectID, newProject.projectDirectory);
+    expect(rehomed).toEqual([moved.plan.id]);
+    expect(getPlan(db, other.plan.id)?.project_id).toBe(base.projectID);
+  });
+
+  test("the same project is a no-op", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    expect(
+      rehomePlansForSession(db, base.sessionID, base.projectID, base.projectDirectory),
+    ).toEqual([]);
+    expect(getPlan(db, created.plan.id)?.project_directory).toBe(base.projectDirectory);
+  });
+
+  test("a plan inside a live run keeps its stamp; a finished run releases it", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const initiative = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    if (!initiative.ok) throw new Error(initiative.error);
+    const run = createRun(db, { initiativeID: initiative.initiative.id, baseRef: "main" });
+    if (!run.ok) throw new Error(run.error);
+    const item = createRunItem(db, { runID: run.run.id, workItemID: "item-1", planID: created.plan.id });
+    if (!item.ok) throw new Error(item.error);
+
+    expect(inActiveRun(db, "plan", created.plan.id)).toBe(true);
+    expect(rehomePlansForSession(db, base.sessionID, newProject.projectID, newProject.projectDirectory)).toEqual([]);
+    expect(getPlan(db, created.plan.id)?.project_id).toBe(base.projectID);
+
+    const cancelled = setRunStatus(db, { id: run.run.id, status: "cancelled" });
+    if (!cancelled.ok) throw new Error(cancelled.error);
+    expect(rehomePlansForSession(db, base.sessionID, newProject.projectID, newProject.projectDirectory)).toEqual([
+      created.plan.id,
+    ]);
+  });
+});
+
+describe("savePlan re-stamps the project", () => {
+  test("saving an existing plan from another project follows the caller", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const updated = savePlan(db, {
+      ...base,
+      id: created.plan.id,
+      ...newProject,
+      body: "# Plan\n\n- [ ] One\n- [ ] Two\n",
+    });
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.plan.project_id).toBe(newProject.projectID);
+    expect(updated.plan.project_directory).toBe(newProject.projectDirectory);
+    expect(updated.plan.steps.map((step) => step.text)).toEqual(["One", "Two"]);
+  });
+
+  test("a live run keeps the stamp even on an explicit save", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const initiative = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    if (!initiative.ok) throw new Error(initiative.error);
+    const run = createRun(db, { initiativeID: initiative.initiative.id, baseRef: "main" });
+    if (!run.ok) throw new Error(run.error);
+    createRunItem(db, { runID: run.run.id, workItemID: "item-1", planID: created.plan.id });
+
+    const updated = savePlan(db, {
+      ...base,
+      id: created.plan.id,
+      ...newProject,
+      body: "# Plan\n\n- [ ] One\n- [ ] Two\n",
+    });
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.plan.project_id).toBe(base.projectID);
+    expect(updated.plan.project_directory).toBe(base.projectDirectory);
+    expect(updated.plan.steps.map((step) => step.text)).toEqual(["One", "Two"]);
+  });
+
+  test("a status-only update keeps the project", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const updated = updatePlan(db, { id: created.plan.id, status: "done" });
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.plan.project_id).toBe(base.projectID);
+    expect(updated.plan.project_directory).toBe(base.projectDirectory);
+    expect(updated.plan.status).toBe("done");
   });
 });

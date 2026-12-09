@@ -774,6 +774,24 @@ export function setPlanWorkItem(db: Db, input: SetPlanWorkItemInput): Ok | Write
 }
 
 /**
+ * A run that is still moving (`running`/`interrupted`) owns the location of its
+ * items and plans: `runs.repo` is resolved from the plan's `project_directory`
+ * while it runs, and a merge wakes on that same value. Nothing outside the
+ * engine may rewrite a stamp a live run depends on.
+ */
+export function inActiveRun(db: Db, target: "plan" | "item", id: string): boolean {
+  const column = target === "plan" ? "ri.plan_id" : "ri.work_item_id";
+  return (
+    db
+      .prepare(
+        `SELECT 1 AS one FROM run_items ri JOIN runs r ON r.id = ri.run_id
+         WHERE ${column} = ? AND r.status IN ('running', 'interrupted') LIMIT 1`,
+      )
+      .get(id) !== undefined
+  );
+}
+
+/**
  * A plan linked to a work item closes it when the plan finishes, and reopens it
  * when the plan goes back to active. Closing writes the status directly: this is
  * the engine deciding on a plan transition, not an agent moving a need, so it
@@ -791,12 +809,7 @@ export function closeWorkItemForPlan(
 
   // Inside a run the merge owns the closure: the plan finishing only enqueues
   // the item, it does not close it (and a merged item does not reopen here).
-  const inRun = db
-    .prepare(
-      "SELECT 1 AS one FROM run_items ri JOIN runs r ON r.id = ri.run_id WHERE ri.work_item_id = ? AND r.status IN ('running', 'interrupted') LIMIT 1",
-    )
-    .get(item.id);
-  if (inRun) return { closed: null, reopened: null };
+  if (inActiveRun(db, "item", item.id)) return { closed: null, reopened: null };
 
   const now = nowTimestamp();
 
@@ -944,10 +957,16 @@ export function savePlan(db: Db, input: SavePlanInput): SaveOk | WriteError {
   try {
     transaction(db, () => {
       if (existing) {
+        // A caller that names another project re-stamps the plan: the RPC resolves
+        // the session's current location on every save. A live run keeps its stamp,
+        // because the engine resolves the repository from `project_directory`.
+        const stamp = inActiveRun(db, "plan", id)
+          ? { projectID: existing.project_id, projectDirectory: existing.project_directory }
+          : { projectID: input.projectID, projectDirectory: input.projectDirectory };
         db.prepare(
           `UPDATE plans
            SET title = ?, body = ?, status = ?, updated_at = ?, completed_at = ?, message_id = ?,
-               work_item_id = ?
+               work_item_id = ?, project_id = ?, project_directory = ?
            WHERE id = ?`,
         ).run(
           title,
@@ -957,6 +976,8 @@ export function savePlan(db: Db, input: SavePlanInput): SaveOk | WriteError {
           completedAt,
           input.messageID ?? existing.message_id,
           workItemID,
+          stamp.projectID,
+          stamp.projectDirectory,
           id,
         );
         db.prepare("DELETE FROM plan_steps WHERE plan_id = ?").run(id);
@@ -1061,6 +1082,44 @@ export function movePlan(db: Db, id: string, sessionID: string): SaveOk | WriteE
   const updated = getPlan(db, id);
   if (!updated) return { ok: false, error: "plano movido, mas não pôde ser lido de volta" };
   return { ok: true, plan: updated };
+}
+
+/**
+ * The session moved to another project, so the plans it owns follow it: the stamp
+ * says where the session lives, not who wrote the plan. Plans a live run owns keep
+ * their stamp. `session_id` does not change — only the directory. Returns the
+ * re-stamped ids so the caller can emit a plan change for the panel.
+ */
+export function rehomePlansForSession(
+  db: Db,
+  sessionID: string,
+  projectID: string,
+  projectDirectory: string,
+): string[] {
+  if (!sessionID || !projectID || !projectDirectory) return [];
+
+  const rows = db
+    .prepare(
+      `SELECT id FROM plans WHERE session_id = ? AND (project_id IS NOT ? OR project_directory IS NOT ?)`,
+    )
+    .all(sessionID, projectID, projectDirectory) as { id: string }[];
+  if (rows.length === 0) return [];
+
+  const now = nowTimestamp();
+  const moved: string[] = [];
+  transaction(db, () => {
+    for (const row of rows) {
+      if (inActiveRun(db, "plan", row.id)) continue;
+      db.prepare("UPDATE plans SET project_id = ?, project_directory = ?, updated_at = ? WHERE id = ?").run(
+        projectID,
+        projectDirectory,
+        now,
+        row.id,
+      );
+      moved.push(row.id);
+    }
+  });
+  return moved;
 }
 
 export function setStep(db: Db, input: SetStepInput): SaveOk | WriteError {
