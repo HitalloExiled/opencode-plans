@@ -40,9 +40,10 @@ src/inject.ts            routing rule (system) + plans-flow role/reminder
                          (boundary-persisted messages) + post-compaction block
 src/gui.tsx              ./gui-experimental entry → setup
 src/gui/contract.ts      PlansRpc contract + Effect schemas
-src/gui/setup.tsx        renderer: registers the Planos tab, the window.bottom launcher, the pill
+src/gui/setup.tsx        renderer: registers the Planos tab, the location-menu
+                         entries + overlay mount, the composer pill
 src/gui/view.tsx         the SolidJS UI: PlansView (panel) and PlansBody (shared)
-src/gui/launcher.tsx     titlebar pill + the all-plans overlay (mounted by a slot item)
+src/gui/launcher.tsx     location-menu entries + the overlay (window.bottom mount)
 src/gui/page.tsx         builtin-server helpers for the session-less surfaces
 src/gui/order.ts         pure ordering (project A-Z, recency inside) + project labels
 src/gui/state.ts         persisted panel state (open plan, search, filters)
@@ -226,25 +227,30 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   opens a header whenever `projectKeyOf` changes between two consecutive items;
   the panel keeps the store order (flat). The
   `MultiSelect` combo is shared (`opencode-shared/gui`), never copied.
-- **The global surface reuses `PlansBody`, it is not a second UI.** A
-  `session.header` selector (Product | Work | Plans) opens the overlay on a
-  screen (`src/gui/launcher.tsx`); the overlay is `position: fixed` and rides
-  the same slot item, so there is no second mount point. The overlay has no routed session: it resolves the builtin server
+- **The global surface reuses `PlansBody`/`WorkBody`, it is not a second UI.**
+  Two `session.location.menu` items — "Products" and "Plans" — open the
+  overlay on a screen (`src/gui/launcher.tsx`); plans and products are
+  distinct entities (a plan may or may not belong to a product's work item),
+  so they stay separate entries. The overlay is `position: fixed` and mounts
+  on a `window.bottom` slot item — a single, always-mounted instance —
+  because the menu slot unmounts when the menu closes. The overlay has no routed session: it resolves the builtin server
   with `ctx.servers`, lists `scope: "all"`, and passes `visible: () => true`.
   `usePanel()` throws outside `Panel.render`, so it stays in the panel wrapper.
   Session-bound actions (create, move, save hint) exist only in the panel;
   Executar exists in both but the overlay targets the plan's own session and
   never moves it.
-- **The entry is a `session.header` slot, not `window.bottom`.** The host
-  stacks bottom-slot items, so two plugins never share a row there; the
-  timeline's title row lays slot items side by side. Render nothing when the
-  timeline is cached (`active` false) so a hidden timeline adds no pill.
+- **The entry is a `session.location.menu` item; the overlay mounts on
+  `window.bottom`.** The host mounts the location-menu slot inside the
+  project/location menu, after its location details, and only while the menu
+  is open; render the rows with `ctx.ui.MenuItem` so they match the host's.
+  The `window.bottom` slot is a single, always-mounted instance that the host
+  stacks across plugins, so the overlay survives the menu closing.
 - **There are no keyboard shortcuts or palette commands for Plans.** The
-  `window.bottom` bar is the entry point; it opens the all-plans modal. Do not
-  add a `bind` back without the user asking.
-- **The titlebar selector is always visible.** It opens the overlay on the
-  chosen screen; there is no count anymore. The overlay is a sibling of the
-  slot item, so switching screens never closes it under the user.
+  location-menu entries are the entry point; each opens the overlay on its
+  screen. Do not add a `bind` back without the user asking.
+- **The overlay stays open across screen switches.** The entries open it
+  through `overlay-state.ts`; choosing the other screen while it is open
+  changes the body and never closes it under the user. There is no count.
 - **Executing a plan is a user action.** The card, the detail's
   **Executar/Pausar** button (for `active` plans) and the composer pill all call
   the same `executionFor(target)` handle (`src/gui/execution.ts`): it owns the
@@ -309,9 +315,10 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 - **`plans.link`** adopts a saved plan into an item (`workItemID: null`
   unlinks), enforcing one plan per item exactly like `savePlan`. It is the way
   back for a plan created before its item existed.
-- **Three overlay screens**: **Produto | Trabalho | Planos**, chosen by the
-  titlebar selector and shared through `overlay-state.ts`. `products.tsx`
-  lists every product and is the only creation entry point; the cards carry
+- **Two overlay screens**: **Trabalho | Planos**, opened by the
+  location-menu entries ("Produtos" → the work screen, "Planos" → the plans
+  screen) and shared through `overlay-state.ts`. The work screen lists every
+  product and is the only creation entry point; the cards carry
   edit (name/description) and delete. Work is scoped to one product with a
   selector; **New item** opens `work-item-dialog.tsx` (title + need) and the
   item may have no repository (`saveWorkItem({ productID })`), with the plan

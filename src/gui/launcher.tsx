@@ -1,11 +1,14 @@
 /**
- * The global plans surface: a titlebar pill with the active count and the
- * large overlay it opens.
+ * The global plans surface: project-menu entries and the large overlay they
+ * open.
  *
- * The pill lives in the host's titlebar (two plugins can sit side by side
- * there); the overlay covers the window with the shared `PlansBody`. The count
- * is module state so the pill and the overlay (both in the same slot item)
- * read the same signal.
+ * The entries are `session.location.menu` items — the host mounts that slot
+ * inside the project/location menu, only while the menu is open — so the
+ * overlay cannot ride them. It mounts on a `window.bottom` slot item instead:
+ * a single, always-mounted instance, portaled over the window with the shared
+ * `WorkBody`/`PlansBody`. Each entry opens the overlay on its screen; plans
+ * and products are distinct entities (a plan may or may not belong to a
+ * product's work item), so they stay separate entries.
  *
  * The overlay is ours, not `ctx.ui.Dialog`: the host caps dialogs at 980×600,
  * and this one is capped at 900×640, keeping a 10px gutter on smaller windows.
@@ -13,14 +16,14 @@
  * plan editor's overlay.
  */
 
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { usePlugin } from "@opencode/plugin/gui";
 import { ServerSelect, useServerSelection, type ServerSelection } from "opencode-shared/gui";
 import { PlansRpc, type Product } from "./contract";
 import { useT } from "./i18n";
 import { globalTarget } from "./page";
-import { closePlansOverlay, openPlansOverlay, overlayMode, plansOverlayOpen, type OverlayMode } from "./overlay-state";
+import { closePlansOverlay, openPlansOverlay, overlayMode, plansOverlayOpen } from "./overlay-state";
 import type { PlansTarget } from "./view";
 import { PlansBody } from "./view";
 import { WorkBody, workWideMode, openWorkTab } from "./work";
@@ -35,13 +38,27 @@ const close = (): void => {
 };
 
 /**
- * The session header entry: the three-way selector (Product | Work | Plans).
- * Clicking a segment opens the overlay on that screen; with it open, the
- * segment moves the body. Mounted in the timeline's title row.
+ * The project-menu entries: one per overlay screen. Clicking opens the
+ * overlay on that screen. Icons match the screens ("workspace" for products,
+ * "checklist" for plans).
  */
-export function PlansPill(props: { active: boolean }) {
+export function PlansMenuEntry() {
   const ctx = usePlugin();
   const t = useT();
+  return (
+    <>
+      <ctx.ui.MenuItem label={t("menu.product")} icon="workspace" onSelect={() => openPlansOverlay("work")} />
+      <ctx.ui.MenuItem label={t("menu.plans")} icon="checklist" onSelect={() => openPlansOverlay("plans")} />
+    </>
+  );
+}
+
+/**
+ * The overlay mount: a `window.bottom` slot item, single and always mounted.
+ * Renders nothing until the overlay opens; the portal carries it over the
+ * window so the closed menu cannot take it down.
+ */
+export function PlansOverlayMount() {
   // Global surface: the server selector picks which server's plans.db loads;
   // it persists per screen and falls back to the session server, then builtin.
   const selection = useServerSelection("plans");
@@ -50,31 +67,14 @@ export function PlansPill(props: { active: boolean }) {
     const server = selection.server();
     return server ? globalTarget(server) : null;
   };
-  const modes: readonly OverlayMode[] = ["work", "plans"];
   return (
-    <Show when={props.active}>
-      <div class="plans-nav" role="group" aria-label={t("view.label")}>
-        <For each={modes}>
-          {(entry) => (
-            <ctx.ui.Button
-              size="small"
-              variant={overlayMode() === entry ? "neutral" : "ghost-muted"}
-              onClick={() => openPlansOverlay(entry)}
-            >
-              {t(`view.${entry}`)}
-            </ctx.ui.Button>
-          )}
-        </For>
-      </div>
-      {/* The overlay is fixed and rides the pill's slot item: no second mount. */}
-      <Show when={target()}>
-        {(current) => (
-          <Portal>
-            <style>{CSS}</style>
-            <PlansModal target={() => current()} onClose={close} selection={selection} />
-          </Portal>
-        )}
-      </Show>
+    <Show when={target()}>
+      {(current) => (
+        <Portal>
+          <style>{CSS}</style>
+          <PlansModal target={() => current()} onClose={close} selection={selection} />
+        </Portal>
+      )}
     </Show>
   );
 }
