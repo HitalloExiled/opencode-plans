@@ -170,7 +170,7 @@ export function saveTool(ctx: Ctx) {
         // The footprint decides the implicit dependencies of the project run.
         if (result.plan.work_item_id) {
           const item = getWorkItem(store.db, result.plan.work_item_id);
-          if (item) recomputeImplicitDeps(store.db, item.initiative_id);
+          if (item) recomputeImplicitDeps(store.db, item.product_id);
         }
         // A plan can finish here: manual executions queue a merge to drain.
         wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);

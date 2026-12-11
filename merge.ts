@@ -22,7 +22,7 @@ import {
   closeWorkItemForMerge,
   finishMerge,
   getMergeEntry,
-  getInitiative,
+  getProduct,
   getWorkItem,
   listMergeQueue,
   requireStore,
@@ -171,7 +171,7 @@ export function mergeNextTool(ctx: Ctx) {
 
         const item = getWorkItem(store.db, claimed.entry.work_item_id);
         const branch = itemBranch(claimed.entry.work_item_id);
-        const project = getInitiative(store.db, found.run.initiative_id);
+        const project = getProduct(store.db, found.run.product_id);
         const verify = project?.verify_command?.trim();
         return {
           content: [

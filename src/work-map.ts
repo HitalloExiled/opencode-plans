@@ -1,11 +1,11 @@
 /**
- * The initiative map: every card with its status and blockers, as compact
- * lines. Pure so the planning seed, the `initiative.get` tool and the tests
+ * The product map: every card with its status and blockers, as compact
+ * lines. Pure so the planning seed, the `product.get` tool and the tests
  * share one format; the labels are injected because the seed is localized by
  * the GUI and the tool by the session locale.
  */
 
-export type InitiativeMapItem = {
+export type ProductMapItem = {
   title: string;
   status: string;
   /** Items this one waits for. */
@@ -19,8 +19,8 @@ export type MapLabels = {
   more: string;
 };
 
-export function renderInitiativeMap(
-  items: readonly InitiativeMapItem[],
+export function renderProductMap(
+  items: readonly ProductMapItem[],
   labels: MapLabels,
   limit = 40,
 ): string {

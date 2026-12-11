@@ -29,7 +29,7 @@ Everything reads/writes a single SQLite DB **directly** via `node:sqlite`
 ```
 index.ts                 registers the plans.* tools, /save-plan, RPC and plan-change events
 plans.ts                 tool definitions (save/list/get/update/link/delete/doctor)
-initiative.ts            tool definitions for initiatives (list/create)
+product.ts            tool definitions for products (list/create)
 src/store.ts             SHARED data layer: node:sqlite, schema v2, migrations, SQL.
                          Used by the tools and by the server RPC.
 src/plan-body.ts         PURE step parsing/template/reassembly helpers (server + GUI)
@@ -138,7 +138,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   and the core never sees this agent, so there is no reconciler to stay
   byte-identical with. The planner's `<plans-flow>` carries the same idea: no
   path, no redundant "plan files" disambiguation, and an explicit line saying
-  `initiative.*`, `work.*` and `plans.*` stay allowed — leaving the old facts in
+  `product.*`, `work.*` and `plans.*` stay allowed — leaving the old facts in
   made the model read the read-only contract as a ban on those tools (incident,
   notes #6/#7). `index.ts` still keeps Plan's `tool.hook` shape for
   `edit`/`write`/`patch` denials, but with a flow-accurate message:
@@ -227,7 +227,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   the panel keeps the store order (flat). The
   `MultiSelect` combo is shared (`opencode-shared/gui`), never copied.
 - **The global surface reuses `PlansBody`, it is not a second UI.** A
-  `session.header` selector (Initiative | Work | Plans) opens the overlay on a
+  `session.header` selector (Product | Work | Plans) opens the overlay on a
   screen (`src/gui/launcher.tsx`); the overlay is `position: fixed` and rides
   the same slot item, so there is no second mount point. The overlay has no routed session: it resolves the builtin server
   with `ctx.servers`, lists `scope: "all"`, and passes `visible: () => true`.
@@ -265,14 +265,14 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   back to `plan`; a new Execute resumes from the current steps. It is not a
   server tool.
 
-## Work items and initiatives
+## Work items and products
 
-- **Initiative** is the user's grouping (N repositories); **project** means the
+- **Product** is the user's grouping (N repositories); **project** means the
   OpenCode project only (`plans.project_id`). Never use "project" for ours.
-  Schema v7: `initiatives` / `initiative_repos`, `work_items.initiative_id` /
-  `repo_id`, `runs.initiative_id`; the migration renames in place and repairs a
+  Schema v15: `products` / `product_repos`, `work_items.product_id` /
+  `repo_id`, `runs.product_id`; the migration renames in place and repairs a
   half-migrated database with empty new tables.
-- **Tools** (`work.*`): `list`/`get` resolve the initiative by directory and
+- **Tools** (`work.*`): `list`/`get` resolve the product by directory and
   render `<work-item-body>` as data; `save` caps at 3 items per request, dedupes
   by normalized title + parent + non-terminal status and always writes
   `origin=agent`; `update` moves status/order/parent/deps (cycles rejected) and
@@ -282,23 +282,23 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   plan finishing only enqueues it. The engine also moves the item to `doing`
   when its plan starts executing (`executionBegin`), and it stays there until
   the merge closes it or the user moves it.
-- **`initiativeID` on `work.list`/`work.save`** files and reads needs for an
-  initiative no directory owns (the Planner-style backlog); without it the
+- **`productID` on `work.list`/`work.save`** files and reads needs for an
+  product no directory owns (the Planner-style backlog); without it the
   workspace resolution is unchanged. An item created there takes the
-  initiative's primary repo, or none when it has no repos.
-- **Initiative tools** (`initiative.*`): `list` (id, name, repos, item counts),
+  product's primary repo, or none when it has no repos.
+- **Product tools** (`product.*`): `list` (id, name, repos, item counts),
   `get` (repos, base branch, overview and the work map) and `create` (name +
   optional description). Renaming, the description and the overview stay in
   the panel; repositories are born from the plan picker.
-- **The initiative carries an overview.** `initiatives.overview` (schema v12)
+- **The product carries an overview.** `products.overview` (schema v12)
   is a markdown document (product, stack, conventions) kept apart from
   `description`, which stays the one-line summary of the card and of the
-  selector. The panel edits it; `initiative.get` exposes it to any session. The
+  selector. The panel edits it; `product.get` exposes it to any session. The
   planning seed embeds it (truncated to 6000 chars) together with the derived
   work map (40 cards), which is never stored.
 - **The planning seed carries the item's context.** `planWorkItem`
   (`src/gui/plan-item.ts`) prepends `planContext` (`src/gui/plan-context.ts`,
-  pure and tested): repository path, initiative name, overview, the work map
+  pure and tested): repository path, product name, overview, the work map
   (status + blockers, from `getWorkItem`'s `map`) and the instructions to read
   the repository before planning and to declare `touches` in `plans.save`. It is
   per item, so it goes in the seed (a user message), never in the persisted
@@ -309,23 +309,23 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 - **`plans.link`** adopts a saved plan into an item (`workItemID: null`
   unlinks), enforcing one plan per item exactly like `savePlan`. It is the way
   back for a plan created before its item existed.
-- **Three overlay screens**: **Iniciativa | Trabalho | Planos**, chosen by the
-  titlebar selector and shared through `overlay-state.ts`. `initiatives.tsx`
-  lists every initiative and is the only creation entry point; the cards carry
-  edit (name/description) and delete. Work is scoped to one initiative with a
+- **Three overlay screens**: **Produto | Trabalho | Planos**, chosen by the
+  titlebar selector and shared through `overlay-state.ts`. `products.tsx`
+  lists every product and is the only creation entry point; the cards carry
+  edit (name/description) and delete. Work is scoped to one product with a
   selector; **New item** opens `work-item-dialog.tsx` (title + need) and the
-  item may have no repository (`saveWorkItem({ initiativeID })`), with the plan
-  picker associating one. There is no Manage initiative: repositories are born
+  item may have no repository (`saveWorkItem({ productID })`), with the plan
+  picker associating one. There is no Manage product: repositories are born
   from the plan picker or the first item captured in a directory.
 - **Deletion**: `deleteWorkItem` removes deps, unparents children and unlinks
-  the plan (kept); an item referenced by a run is refused. `deleteInitiative`
+  the plan (kept); an item referenced by a run is refused. `deleteProduct`
   cascades items/deps/repos/runs, unlinks plans and is refused while a run is
   active.
 - **Raw dialogs need `pointer-events: auto`.** The host mounts plugin dialog
   content inside a layer with `pointer-events: none`; only the app `Dialog`
   re-enables it. Any dialog we open through `ctx.dialogs.open` must set it on
   its root (and focus its first field).
-- **Work views**: Lista | Quadro | **Grafo** (per initiative).
+- **Work views**: Lista | Quadro | **Grafo** (per product).
   The graph lays dependencies left and dependents right (`src/work-graph.ts`
   pure and tested) and every arrow is drawn left to right (A → B: B waits for
   A), with Stage labels per layer and a hover highlight. Drag from the earlier
@@ -334,14 +334,14 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   clicking a solid edge removes it, implicit edges are dashed and read-only.
 - **Plan picker**: planning an item without a plan opens `plan-dialog.tsx`,
   which lists `project.list()` and accepts an absolute path; the path is ensured
-  as an initiative repository (`ensureInitiativeRepo`), stored on the item
+  as a product repository (`ensureProductRepo`), stored on the item
   (`setWorkItemRepo`) and used as the session location. Replanning skips it.
 - The kanban card has no "Move to" menu: drag changes status and rank, and the
   item detail is the keyboard path.
 
-## Initiative runs (F4)
+## Product runs (F4)
 
-The run layer executes a whole initiative, not one item. Files:
+The run layer executes a whole product, not one item. Files:
 
 - `src/store.ts` — schema v11: `runs` (with `repo`, the directory the preflight
   resolved), `executions` (who is working in a repository), `run_items`,
@@ -380,7 +380,7 @@ Invariants:
   it as the session's repository, else the item's `repo_id`, else the
   `project_directory` of the item's plan (all selected items must agree, or
   `items_in_different_repos`). It is persisted in `runs.repo`; runs older than
-  v9 fall back to the initiative's primary repository.
+  v9 fall back to the product's primary repository.
 - **One merge at a time.** `merge.next` claims FIFO and refuses while another
   entry is `merging`; `merge.done` demands `merge-base --is-ancestor` of the
   item branch against the integration HEAD.

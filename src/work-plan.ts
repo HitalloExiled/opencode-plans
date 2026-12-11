@@ -2,13 +2,13 @@
  * Where a plan for an item starts. Pure so the rule is tested without the UI.
  */
 
-import type { Initiative, InitiativeRepo } from "./gui/contract.js";
+import type { Product, ProductRepo } from "./gui/contract.js";
 
 /**
- * The item's own repository, else the initiative's primary, else the first.
- * An initiative always has at least one repository by construction.
+ * The item's own repository, else the product's primary, else the first.
+ * A product always has at least one repository by construction.
  */
-export function repoForItem(initiative: Initiative, repoID?: string | null): InitiativeRepo | undefined {
-  const explicit = repoID ? initiative.repos.find((repo) => repo.id === repoID) : undefined;
-  return explicit ?? initiative.repos.find((repo) => repo.primary) ?? initiative.repos[0];
+export function repoForItem(product: Product, repoID?: string | null): ProductRepo | undefined {
+  const explicit = repoID ? product.repos.find((repo) => repo.id === repoID) : undefined;
+  return explicit ?? product.repos.find((repo) => repo.primary) ?? product.repos[0];
 }

@@ -39,7 +39,7 @@ const statusTone = (status: string): ChipTone =>
 
 export function WorkGraph(props: {
   server: ServerRef;
-  initiativeID: string | undefined;
+  productID: string | undefined;
   /** Bumped by the surface when something changed outside the graph. */
   revision: number;
   onOpen: (id: string) => void;
@@ -65,9 +65,9 @@ export function WorkGraph(props: {
   let container: HTMLDivElement | undefined;
 
   createEffect(() => {
-    const initiativeID = props.initiativeID;
+    const productID = props.productID;
     void props.revision;
-    if (!initiativeID) {
+    if (!productID) {
       setGraph(null);
       setLoading(false);
       return;
@@ -76,7 +76,7 @@ export function WorkGraph(props: {
     setError(null);
     void props.server.client
       .rpc(PlansRpc)
-      .getWorkGraph({ initiativeID })
+      .getWorkGraph({ productID })
       .then((value) => setGraph(value as WorkGraph))
       .catch((cause: unknown) => setError(errorMessage(cause)))
       .finally(() => setLoading(false));
@@ -200,7 +200,7 @@ export function WorkGraph(props: {
         }
         void props.server.client
           .rpc(PlansRpc)
-          .getWorkGraph({ initiativeID: props.initiativeID! })
+          .getWorkGraph({ productID: props.productID! })
           .then((value) => setGraph(value as WorkGraph));
       })
       .catch((cause: unknown) => fail(t("work.graph.addError"), errorMessage(cause)));
@@ -246,7 +246,7 @@ export function WorkGraph(props: {
         }
         void props.server.client
           .rpc(PlansRpc)
-          .getWorkGraph({ initiativeID: props.initiativeID! })
+          .getWorkGraph({ productID: props.productID! })
           .then((value) => setGraph(value as WorkGraph));
       })
       .catch((cause: unknown) =>
@@ -294,7 +294,7 @@ export function WorkGraph(props: {
     <>
       <style>{SHARED_CSS + CSS}</style>
       <Show
-        when={props.initiativeID}
+        when={props.productID}
         fallback={<EmptyState icon="workspace" title={t("work.graph.select")} hint={t("work.graph.selectHint")} />}
       >
         <Show when={loading()}>

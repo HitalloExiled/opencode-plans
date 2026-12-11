@@ -15,9 +15,9 @@
 .work-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .work-body.is-hidden { display: none; }
 .work-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; padding-bottom: 24px; overscroll-behavior: contain; }
-.work-initiative { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
-.work-initiative:last-child { margin-bottom: 0; }
-.work-initiative-name {
+.work-product { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.work-product:last-child { margin-bottom: 0; }
+.work-product-name {
   margin: 0;
   display: flex;
   align-items: baseline;
@@ -26,7 +26,7 @@
   font-weight: 600;
   color: var(--v2-text-text-base);
 }
-.work-initiative-count { font-size: 10.5px; font-weight: 500; color: var(--v2-text-text-faint); }
+.work-product-count { font-size: 10.5px; font-weight: 500; color: var(--v2-text-text-faint); }
 .work-section { display: flex; flex-direction: column; gap: 6px; }
 .work-section-head {
   margin: 0;
@@ -76,15 +76,15 @@
 .work-progress-done { display: block; height: 100%; background: var(--v2-state-fg-success); transition: width .2s ease; }
 .work-progress-label { flex: 0 0 auto; font-size: 10px; color: var(--v2-text-text-muted); font-variant-numeric: tabular-nums; }
 .work-progress-doing { flex: 1 1 auto; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--v2-text-text-faint); }
-.work-initiative-head { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--v2-border-border-muted); }
+.work-product-head { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--v2-border-border-muted); }
 .work-tabs { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
 .work-overview { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 .work-overview-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; border: 1px solid var(--v2-border-border-muted); border-radius: 8px; background: var(--v2-background-bg-layer-01); }
 .work-overview-actions { display: flex; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
 .work-overview-hint { font-size: 10.5px; color: var(--v2-text-text-faint); }
-.work-initiative-settings { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; }
-.work-initiative-textarea { min-height: 80px; resize: vertical; font: inherit; font-size: 12px; line-height: 1.5; color: var(--v2-text-text-base); background: var(--v2-background-bg-layer-01); border: 1px solid var(--v2-border-border-muted); border-radius: 6px; padding: 8px; }
-.work-initiative-repos { display: flex; flex-direction: column; gap: 2px; }
+.work-product-settings { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; }
+.work-product-textarea { min-height: 80px; resize: vertical; font: inherit; font-size: 12px; line-height: 1.5; color: var(--v2-text-text-base); background: var(--v2-background-bg-layer-01); border: 1px solid var(--v2-border-border-muted); border-radius: 6px; padding: 8px; }
+.work-product-repos { display: flex; flex-direction: column; gap: 2px; }
 .work-danger { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--v2-border-border-muted); display: flex; justify-content: flex-start; }
 .work-toolbar { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
 /* Left group stays, right group rides the far edge; collapses on narrow windows. */
@@ -176,7 +176,7 @@
 .work-board-card { cursor: grab; flex-shrink: 0; }
 .work-board-card:active { cursor: grabbing; }
 .work-board-card.is-drop { box-shadow: inset 0 2px 0 var(--v2-border-border-focus); }
-.work-card-initiative { font-size: 10px; color: var(--v2-text-text-faint); }
+.work-card-product { font-size: 10px; color: var(--v2-text-text-faint); }
 .work-card-actions { display: flex; align-items: center; gap: 4px; }
 .work-run-panel {
   display: flex;

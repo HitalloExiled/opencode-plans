@@ -8,10 +8,10 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
-  createInitiative,
+  createProduct,
   initSchema,
   isInsideWorkspace,
-  resolveInitiative,
+  resolveProduct,
   type Db,
 } from "../src/store";
 
@@ -22,9 +22,9 @@ const open = (): Db => {
 };
 
 function project(db: Db, name: string, repos: string[]) {
-  const result = createInitiative(db, { name, repos: repos.map((directory) => ({ directory })) });
+  const result = createProduct(db, { name, repos: repos.map((directory) => ({ directory })) });
   if (!result.ok) throw new Error(result.error);
-  return result.initiative;
+  return result.product;
 }
 
 describe("isInsideWorkspace", () => {
@@ -37,12 +37,12 @@ describe("isInsideWorkspace", () => {
   });
 });
 
-describe("resolveInitiative", () => {
+describe("resolveProduct", () => {
   test("matches the workspace exactly", () => {
     const db = open();
     const app = project(db, "App", ["/work/app"]);
-    const found = resolveInitiative(db, "/work/app");
-    expect(found?.initiative.id).toBe(app.id);
+    const found = resolveProduct(db, "/work/app");
+    expect(found?.product.id).toBe(app.id);
     expect(found?.repo.directory).toBe("/work/app");
     expect(found?.match).toBe("exact");
   });
@@ -50,21 +50,21 @@ describe("resolveInitiative", () => {
   test("normalizes a trailing slash", () => {
     const db = open();
     const app = project(db, "App", ["/work/app"]);
-    expect(resolveInitiative(db, "/work/app/")?.initiative.id).toBe(app.id);
+    expect(resolveProduct(db, "/work/app/")?.product.id).toBe(app.id);
   });
 
   test("falls back to the ancestor for a subdirectory", () => {
     const db = open();
     const app = project(db, "App", ["/work/app"]);
-    const found = resolveInitiative(db, "/work/app/src/deep");
-    expect(found?.initiative.id).toBe(app.id);
+    const found = resolveProduct(db, "/work/app/src/deep");
+    expect(found?.product.id).toBe(app.id);
     expect(found?.match).toBe("ancestor");
   });
 
   test("does not match a sibling with a shared name prefix", () => {
     const db = open();
     project(db, "App", ["/work/app"]);
-    expect(resolveInitiative(db, "/work/app2/src")).toBeUndefined();
+    expect(resolveProduct(db, "/work/app2/src")).toBeUndefined();
   });
 
   test("nested projects resolve by the most specific workspace", () => {
@@ -72,28 +72,28 @@ describe("resolveInitiative", () => {
     const work = project(db, "Work", ["/work"]);
     const app = project(db, "App", ["/work/app"]);
 
-    expect(resolveInitiative(db, "/work/app/src")?.initiative.id).toBe(app.id);
-    expect(resolveInitiative(db, "/work/app")?.initiative.id).toBe(app.id);
-    expect(resolveInitiative(db, "/work/app")?.match).toBe("exact");
-    expect(resolveInitiative(db, "/work/other")?.initiative.id).toBe(work.id);
-    expect(resolveInitiative(db, "/work")?.initiative.id).toBe(work.id);
-    expect(resolveInitiative(db, "/work")?.match).toBe("exact");
+    expect(resolveProduct(db, "/work/app/src")?.product.id).toBe(app.id);
+    expect(resolveProduct(db, "/work/app")?.product.id).toBe(app.id);
+    expect(resolveProduct(db, "/work/app")?.match).toBe("exact");
+    expect(resolveProduct(db, "/work/other")?.product.id).toBe(work.id);
+    expect(resolveProduct(db, "/work")?.product.id).toBe(work.id);
+    expect(resolveProduct(db, "/work")?.match).toBe("exact");
   });
 
   test("returns undefined when no workspace contains the directory", () => {
     const db = open();
     project(db, "App", ["/work/app"]);
-    expect(resolveInitiative(db, "/elsewhere")).toBeUndefined();
-    expect(resolveInitiative(db, "/")).toBeUndefined();
-    expect(resolveInitiative(db, "")).toBeUndefined();
+    expect(resolveProduct(db, "/elsewhere")).toBeUndefined();
+    expect(resolveProduct(db, "/")).toBeUndefined();
+    expect(resolveProduct(db, "")).toBeUndefined();
   });
 
   test("the root workspace is an ancestor of everything and an exact match of itself", () => {
     const db = open();
     const root = project(db, "Root", ["/"]);
-    expect(resolveInitiative(db, "/anything/here")?.initiative.id).toBe(root.id);
-    expect(resolveInitiative(db, "/anything/here")?.match).toBe("ancestor");
-    expect(resolveInitiative(db, "/")?.initiative.id).toBe(root.id);
-    expect(resolveInitiative(db, "/")?.match).toBe("exact");
+    expect(resolveProduct(db, "/anything/here")?.product.id).toBe(root.id);
+    expect(resolveProduct(db, "/anything/here")?.match).toBe("ancestor");
+    expect(resolveProduct(db, "/")?.product.id).toBe(root.id);
+    expect(resolveProduct(db, "/")?.match).toBe("exact");
   });
 });

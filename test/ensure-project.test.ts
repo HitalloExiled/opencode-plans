@@ -7,12 +7,12 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
-  addInitiativeRepo,
-  createInitiative,
-  ensureInitiativeForDirectory,
+  addProductRepo,
+  createProduct,
+  ensureProductForDirectory,
   initSchema,
-  listInitiatives,
-  initiativeNameForDirectory,
+  listProducts,
+  productNameForDirectory,
   type Db,
 } from "../src/store";
 
@@ -23,94 +23,94 @@ const open = (): Db => {
 };
 
 function project(db: Db, name: string, repos: string[]) {
-  const result = createInitiative(db, { name, repos: repos.map((directory) => ({ directory })) });
+  const result = createProduct(db, { name, repos: repos.map((directory) => ({ directory })) });
   if (!result.ok) throw new Error(result.error);
-  return result.initiative;
+  return result.product;
 }
 
-describe("initiativeNameForDirectory", () => {
+describe("productNameForDirectory", () => {
   test("uses the basename, falling back to a readable name", () => {
-    expect(initiativeNameForDirectory("/work/opencode-tools/")).toBe("opencode-tools");
-    expect(initiativeNameForDirectory("/")).toBe("Workspace");
+    expect(productNameForDirectory("/work/opencode-tools/")).toBe("opencode-tools");
+    expect(productNameForDirectory("/")).toBe("Workspace");
   });
 });
 
-describe("ensureInitiativeForDirectory", () => {
+describe("ensureProductForDirectory", () => {
   test("creates a project named after the workspace on first use", () => {
     const db = open();
-    const result = ensureInitiativeForDirectory(db, "/work/new-repo");
+    const result = ensureProductForDirectory(db, "/work/new-repo");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
     expect(result.created).toBe(true);
-    expect(result.initiative.name).toBe("new-repo");
-    expect(result.initiative.repos.map((repo) => repo.directory)).toEqual(["/work/new-repo"]);
+    expect(result.product.name).toBe("new-repo");
+    expect(result.product.repos.map((repo) => repo.directory)).toEqual(["/work/new-repo"]);
     expect(result.repo.directory).toBe("/work/new-repo");
-    expect(listInitiatives(db)).toHaveLength(1);
+    expect(listProducts(db)).toHaveLength(1);
   });
 
   test("is idempotent, including with a trailing slash", () => {
     const db = open();
-    const first = ensureInitiativeForDirectory(db, "/work/new-repo");
-    const second = ensureInitiativeForDirectory(db, "/work/new-repo/");
+    const first = ensureProductForDirectory(db, "/work/new-repo");
+    const second = ensureProductForDirectory(db, "/work/new-repo/");
     if (!first.ok || !second.ok) throw new Error("expected both calls to succeed");
 
     expect(first.created).toBe(true);
     expect(second.created).toBe(false);
-    expect(second.initiative.id).toBe(first.initiative.id);
-    expect(listInitiatives(db)).toHaveLength(1);
+    expect(second.product.id).toBe(first.product.id);
+    expect(listProducts(db)).toHaveLength(1);
   });
 
   test("reuses the ancestor project instead of creating one for a subdirectory", () => {
     const db = open();
     const work = project(db, "Work", ["/work"]);
-    const result = ensureInitiativeForDirectory(db, "/work/app/src");
+    const result = ensureProductForDirectory(db, "/work/app/src");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
     expect(result.created).toBe(false);
-    expect(result.initiative.id).toBe(work.id);
+    expect(result.product.id).toBe(work.id);
     expect(result.repo.directory).toBe("/work");
-    expect(listInitiatives(db)).toHaveLength(1);
+    expect(listProducts(db)).toHaveLength(1);
     // No new workspace was registered for the subdirectory.
-    expect(result.initiative.repos).toHaveLength(1);
+    expect(result.product.repos).toHaveLength(1);
   });
 
   test("reuses an exact workspace", () => {
     const db = open();
     const app = project(db, "App", ["/work/app"]);
-    const result = ensureInitiativeForDirectory(db, "/work/app");
-    expect(result.ok && result.created === false && result.initiative.id === app.id).toBe(true);
+    const result = ensureProductForDirectory(db, "/work/app");
+    expect(result.ok && result.created === false && result.product.id === app.id).toBe(true);
   });
 
   test("fails on a relative or empty directory without writing", () => {
     const db = open();
-    expect(ensureInitiativeForDirectory(db, "work/app")).toEqual({
+    expect(ensureProductForDirectory(db, "work/app")).toEqual({
       ok: false,
       error: "o repositório precisa de um caminho absoluto: work/app",
     });
-    expect(ensureInitiativeForDirectory(db, "   ")).toEqual({
+    expect(ensureProductForDirectory(db, "   ")).toEqual({
       ok: false,
       error: "o diretório do repositório é obrigatório",
     });
-    expect(listInitiatives(db)).toHaveLength(0);
+    expect(listProducts(db)).toHaveLength(0);
   });
 
   test("a root workspace becomes a 'Workspace' project", () => {
     const db = open();
-    const result = ensureInitiativeForDirectory(db, "/");
+    const result = ensureProductForDirectory(db, "/");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.created).toBe(true);
-    expect(result.initiative.name).toBe("Workspace");
+    expect(result.product.name).toBe("Workspace");
     expect(result.repo.directory).toBe("/");
   });
 
   test("does not touch an existing project's other workspaces", () => {
     const db = open();
     const app = project(db, "App", ["/work/app"]);
-    addInitiativeRepo(db, app.id, { directory: "/work/docs" });
-    const result = ensureInitiativeForDirectory(db, "/work/app/src");
-    expect(result.ok && result.initiative.repos.length === 2).toBe(true);
+    addProductRepo(db, app.id, { directory: "/work/docs" });
+    const result = ensureProductForDirectory(db, "/work/app/src");
+    expect(result.ok && result.product.repos.length === 2).toBe(true);
   });
 });

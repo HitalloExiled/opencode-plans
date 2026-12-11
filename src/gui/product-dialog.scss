@@ -1,4 +1,4 @@
-.initiative-dialog {
+.product-dialog {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -6,7 +6,7 @@
   pointer-events: auto;
 }
 
-.initiative-dialog-title {
+.product-dialog-title {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -14,13 +14,13 @@
   overflow-wrap: anywhere;
 }
 
-.initiative-dialog-actions {
+.product-dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
 }
 
-.initiative-dialog-hint {
+.product-dialog-hint {
   margin: 0;
   font-size: 11px;
   color: var(--v2-text-text-muted);

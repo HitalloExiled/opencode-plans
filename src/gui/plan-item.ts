@@ -30,7 +30,7 @@ export async function planWorkItem(input: {
   const { ctx, target, detail, t } = input;
   const body = detail.item.body.trim() || t("work.detail.noBody");
   const plan = detail.plan;
-  const repo = repoForItem(detail.initiative, detail.item.repoID ?? null);
+  const repo = repoForItem(detail.product, detail.item.repoID ?? null);
   const directory = input.directory?.trim() || repo?.directory;
 
   // The planner gets its contract from the persisted <plans-flow> message, so
@@ -38,12 +38,12 @@ export async function planWorkItem(input: {
   const prompt = plan
     ? t("work.replan.promptShort", detail.item.title, detail.item.id, plan.id, plan.title, body)
     : t("work.plan.promptShort", detail.item.title, detail.item.id, body);
-  // The repository, the initiative and the work map are per item: they belong
+  // The repository, the product and the work map are per item: they belong
   // in the seed (a user message), never in the persisted <plans-flow> role.
   const seed = `${planContext(
     {
       repo: directory,
-      initiative: detail.initiative,
+      product: detail.product,
       map: detail.map,
     },
     t,

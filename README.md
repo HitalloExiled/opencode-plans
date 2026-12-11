@@ -133,7 +133,7 @@ e o `npm run gui:build`).
    enquanto o agente roda e quando o plano termina (todos os passos `done`
    viram status `done`).
 12. **Seletor na barra de título e overlay**: um seletor segmentado
-    **Iniciativa | Trabalho | Planos** fica na linha de título da timeline
+    **Produto | Trabalho | Planos** fica na linha de título da timeline
     (slot `session.header`); clicar num segmento abre o overlay naquela tela e,
     com ele aberto, troca o corpo. O modal não tem abas nem contador. Os planos
     aparecem ordenados por projeto (com cabeçalho a cada troca, mesmo entre
@@ -205,36 +205,36 @@ interativa e o body é exibido sem o checklist extraído.
 - O Plan agent é instruído a chamar `plans.save` ao apresentar o plano final;
   a tool só escreve no `plans.db`, nunca no repositório.
 
-## Work items, iniciativas e execução (F4)
+## Work items, produtos e execução (F4)
 
-- **Backlog** (`work.*`): `work.list`/`work.get` leem a **iniciativa** resolvida
+- **Backlog** (`work.*`): `work.list`/`work.get` leem a **produto** resolvida
   pelo diretório (corpo do item em `<work-item-body>`, tratado como dado) e
   `work.save`/`work.update` escrevem — no máximo **3 itens por pedido**, dedupe
   por título normalizado + pai + status não-terminal, `origin=agent`; fechar
   (`done`/`dropped`) só com o planner ou o usuário. `work.save` e `work.list`
-  aceitam `initiativeID` para operar numa iniciativa sem diretório dono.
-- **Iniciativas pelo agente** (`initiative.*`): `initiative.list` mostra id,
-  nome, repositórios e nº de itens; `initiative.create` cria com nome e
+  aceitam `productID` para operar num produto sem diretório dono.
+- **Produtos pelo agente** (`product.*`): `product.list` mostra id,
+  nome, repositórios e nº de itens; `product.create` cria com nome e
   descrição opcional. Editar nome/descrição continua no painel.
 - **Vínculo plano↔item**: `plans.link` adota um plano já salvo num item
   (`workItemID: null` desvincula), com a mesma regra de um plano por item do
   `plans.save`; a criação segue pelo Planejar.
-- **Iniciativas**: o overlay tem três telas — **Iniciativa | Trabalho | Planos**
-  — escolhidas pelo seletor da barra de título. A tela **Iniciativa** lista
+- **Produtos**: o overlay tem três telas — **Produto | Trabalho | Planos**
+  — escolhidas pelo seletor da barra de título. A tela **Produto** lista
   todas com nome, descrição, nº de repositórios e de itens; os cards têm **lápis**
-  (nome/descrição) e **lixeira** (excluir). **Nova iniciativa** pede só nome e
+  (nome/descrição) e **lixeira** (excluir). **Novo produto** pede só nome e
   descrição opcional; os repositórios entram pelo Planejar. A tela **Trabalho**
-  mostra uma iniciativa por vez (seletor para trocar); **Novo item** abre uma
+  mostra um produto por vez (seletor para trocar); **Novo item** abre uma
   modal com título e necessidade e o item pode nascer **sem repositório** (o
-  Planejar associa um). Itens e iniciativas têm exclusão com confirmação (planos
-  ficam, desvinculados; itens em run são recusados; iniciativa com run ativa é
+  Planejar associa um). Itens e produtos têm exclusão com confirmação (planos
+  ficam, desvinculados; itens em run são recusados; produto com run ativa é
   recusada).
 - **Superfície Trabalho** (overlay): lista, quadro por status e **grafo de
-dependências**; com uma iniciativa selecionada, **Executar iniciativa**. O
+dependências**; com um produto selecionada, **Executar produto**. O
   grafo cria/remove dependências explícitas (seta do dependente para a
   dependência) e mostra as implícitas tracejadas, read-only.
 - **Planejar**: sem plano, um popup lista os **projetos do OpenCode** e aceita um
-  caminho novo; o path vira repositório da iniciativa, fica no item e a sessão
+  caminho novo; o path vira repositório do produto, fica no item e a sessão
   abre nele. Com plano, o Planejar reabre a sessão do plano.
 - **Executar um plano com item**: o engine cria `wi/<item>` na hora. **Solo** —
   ninguém mais trabalhando no repo e árvore limpa — a branch entra no working
@@ -248,8 +248,8 @@ dependências**; com uma iniciativa selecionada, **Executar iniciativa**. O
 - **Dependência**: um item só cria branch quando todos os predecessores já
   mergearam (`done`/`dropped`); a recusa é explícita e não cai no fallback.
 - **Run**: o pré-voo exige repositório git, `base_ref`, nenhum run ativo, itens `ready`
-  com plano `active` e grafo acíclico. O repositório do run é o da iniciativa; se a
-  iniciativa não tiver nenhum, ele é **derivado do `project_directory` do plano** de
+  com plano `active` e grafo acíclico. O repositório do run é o do produto; se a
+  produto não tiver nenhum, ele é **derivado do `project_directory` do plano** de
   cada item (todos precisam concordar), e fica gravado em `runs.repo`. O run cria
   `run/<id>` (integração) e, por
   item, um worktree + branch `wi/<item>` a partir do **tip da integração**; a
@@ -278,7 +278,7 @@ dependências**; com uma iniciativa selecionada, **Executar iniciativa**. O
 $PLANS_DB                                # override (testes/isolamento)
 ```
 
-Schema (v7):
+Schema (v15):
 
 - `plans` — id, project_id, project_directory, session_id, message_id, title,
   body (template com `<!-- plans:steps -->`), status, created_at, updated_at,
@@ -286,11 +286,11 @@ Schema (v7):
 - `plan_steps` — plan_id, position, step_id, text, status
   (`todo` | `doing` | `done`).
 - `plan_touches` — plan_id, path (footprint declarado).
-- `initiatives` / `initiative_repos` — iniciativa (N repositórios) e
+- `products` / `product_repos` — produto (N repositórios) e
   `base_branch`, `max_parallel`, `verify_command`.
 - `work_items`, `work_item_deps` (kind/reason) — necessidades, hierarquia,
   ordem e dependências explícitas/implícitas.
-- `runs`, `run_items`, `merge_queue` — execução da iniciativa (F4).
+- `runs`, `run_items`, `merge_queue` — execução do produto (F4).
 
 O banco é criado no primeiro uso; as migrações são idempotentes e controladas
 por `PRAGMA user_version`. Nada de `*.db` no repositório.

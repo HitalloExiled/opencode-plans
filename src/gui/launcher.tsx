@@ -17,15 +17,15 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 import { Portal } from "solid-js/web";
 import { usePlugin } from "@opencode/plugin/gui";
 import { ServerSelect, useServerSelection, type ServerSelection } from "opencode-shared/gui";
-import { PlansRpc, type Initiative } from "./contract";
+import { PlansRpc, type Product } from "./contract";
 import { useT } from "./i18n";
 import { globalTarget } from "./page";
 import { closePlansOverlay, openPlansOverlay, overlayMode, plansOverlayOpen, type OverlayMode } from "./overlay-state";
 import type { PlansTarget } from "./view";
 import { PlansBody } from "./view";
 import { WorkBody, workWideMode, openWorkTab } from "./work";
-import { openInitiativeDialog } from "./initiative-dialog";
-import { initiativeSelection } from "./initiative-selection";
+import { openProductDialog } from "./product-dialog";
+import { productSelection } from "./product-selection";
 import launcherCss from "./launcher.scss?inline";
 
 const CSS = launcherCss;
@@ -35,7 +35,7 @@ const close = (): void => {
 };
 
 /**
- * The session header entry: the three-way selector (Initiative | Work | Plans).
+ * The session header entry: the three-way selector (Product | Work | Plans).
  * Clicking a segment opens the overlay on that screen; with it open, the
  * segment moves the body. Mounted in the timeline's title row.
  */
@@ -83,62 +83,62 @@ export function PlansPill(props: { active: boolean }) {
 function PlansModal(props: { target: () => PlansTarget; onClose: () => void; selection: ServerSelection }) {
   const ctx = usePlugin();
   const t = useT();
-  const selection = initiativeSelection(ctx);
-  const [initiativeId, setInitiativeId] = createSignal<string | null>(selection.value?.id ?? null);
-  const [initiatives, setInitiatives] = createSignal<Initiative[]>([]);
-  const [initiativesLoaded, setInitiativesLoaded] = createSignal(false);
+  const selection = productSelection(ctx);
+  const [productId, setProductId] = createSignal<string | null>(selection.value?.id ?? null);
+  const [products, setProducts] = createSignal<Product[]>([]);
+  const [productsLoaded, setProductsLoaded] = createSignal(false);
   const [emptyPrompted, setEmptyPrompted] = createSignal(false);
-  const [initiativesRevision, setInitiativesRevision] = createSignal(0);
+  const [productsRevision, setProductsRevision] = createSignal(0);
   let panel: HTMLDivElement | undefined;
   let previous: Element | null = null;
 
   const select = (id: string) => {
-    setInitiativeId(id);
+    setProductId(id);
     selection.set({ id });
   };
 
-  const upsert = (initiative: Initiative) => {
-    setInitiatives((list) => {
-      const exists = list.some((entry) => entry.id === initiative.id);
+  const upsert = (product: Product) => {
+    setProducts((list) => {
+      const exists = list.some((entry) => entry.id === product.id);
       return exists
-        ? list.map((entry) => (entry.id === initiative.id ? initiative : entry))
-        : [...list, initiative];
+        ? list.map((entry) => (entry.id === product.id ? product : entry))
+        : [...list, product];
     });
   };
 
   createEffect(() => {
     const stored = selection.value;
-    if (stored !== undefined && stored.id !== initiativeId()) setInitiativeId(stored.id);
+    if (stored !== undefined && stored.id !== productId()) setProductId(stored.id);
   });
 
   createEffect(() => {
-    void initiativesRevision();
+    void productsRevision();
     void props.target()
       .server.client.rpc(PlansRpc)
-      .listInitiatives({})
+      .listProducts({})
       .then((list) => {
-        setInitiatives(list as Initiative[]);
-        setInitiativesLoaded(true);
+        setProducts(list as Product[]);
+        setProductsLoaded(true);
       })
-      .catch(() => setInitiativesLoaded(true));
+      .catch(() => setProductsLoaded(true));
   });
 
-  // With no initiative at all there is nothing to pick from: offer the create
+  // With no product at all there is nothing to pick from: offer the create
   // dialog once per empty episode, then land on Settings to fill the rest in.
   createEffect(() => {
-    if (!initiativesLoaded()) return;
-    if (initiatives().length > 0) {
+    if (!productsLoaded()) return;
+    if (products().length > 0) {
       setEmptyPrompted(false);
       return;
     }
     if (emptyPrompted()) return;
     setEmptyPrompted(true);
-    openInitiativeDialog({
+    openProductDialog({
       ctx,
       server: props.target().server,
-      onCreated: (initiative) => {
-        upsert(initiative);
-        select(initiative.id);
+      onCreated: (product) => {
+        upsert(product);
+        select(product.id);
         openPlansOverlay("work");
         openWorkTab("settings");
       },
@@ -149,16 +149,16 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void; sel
     const off = props.target()
       .server.client.rpc(PlansRpc)
       .events.on("changed", () => {
-        setInitiativesRevision((n) => n + 1);
+        setProductsRevision((n) => n + 1);
       });
     onCleanup(off);
   });
 
-  // Resolve a missing/stale selection to the first initiative.
+  // Resolve a missing/stale selection to the first product.
   createEffect(() => {
-    const list = initiatives();
+    const list = products();
     if (list.length === 0) return;
-    const id = initiativeId();
+    const id = productId();
     if (!id || !list.some((entry) => entry.id === id)) select(list[0]!.id);
   });
 
@@ -238,17 +238,17 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void; sel
                 server: props.target().server,
                 visible: () => true,
               })}
-              initiativeID={initiativeId() ?? undefined}
-              initiatives={initiatives()}
-              onSelectInitiative={select}
-              onInitiativeChanged={upsert}
-              onInitiativeDeleted={(id) => {
-                const remaining = initiatives().filter((entry) => entry.id !== id);
-                setInitiatives(remaining);
+              productID={productId() ?? undefined}
+              products={products()}
+              onSelectProduct={select}
+              onProductChanged={upsert}
+              onProductDeleted={(id) => {
+                const remaining = products().filter((entry) => entry.id !== id);
+                setProducts(remaining);
                 const next = remaining[0];
                 if (next) select(next.id);
                 else {
-                  setInitiativeId(null);
+                  setProductId(null);
                   selection.set({ id: null });
                 }
               }}

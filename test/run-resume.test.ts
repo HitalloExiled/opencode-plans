@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
-import { createInitiative, createRun, getRun, initSchema, setRunStatus, type Db } from "../src/store";
+import { createProduct, createRun, getRun, initSchema, setRunStatus, type Db } from "../src/store";
 import { recoverRuns, resumeProjectRun } from "../src/run-engine";
 
 const open = (): Db => {
@@ -13,9 +13,9 @@ const open = (): Db => {
 
 function setup() {
   const db = open();
-  const initiative = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
-  if (!initiative.ok) throw new Error(initiative.error);
-  const created = createRun(db, { initiativeID: initiative.initiative.id, baseRef: "main" });
+  const product = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
+  if (!product.ok) throw new Error(product.error);
+  const created = createRun(db, { productID: product.product.id, baseRef: "main" });
   if (!created.ok) throw new Error(created.error);
   return { db, runID: created.run.id };
 }

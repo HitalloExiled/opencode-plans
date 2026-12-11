@@ -1,33 +1,33 @@
 /**
- * initiative — tool definitions (registration lives in ./index.ts under the
- * "initiative" namespace).
+ * product — tool definitions (registration lives in ./index.ts under the
+ * "product" namespace).
  *
- * An initiative is the user's grouping of needs across repositories. The agent
+ * A product is the user's grouping of needs across repositories. The agent
  * creates, lists and reads them here; editing (rename, description, overview)
- * stays in the panel. Work items are created with `work.save({ initiativeID })`.
+ * stays in the panel. Work items are created with `work.save({ productID })`.
  */
 
 import { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { notificationLocale, type NotificationLocale } from "./src/notifications.js";
 import {
-  createInitiative,
-  getInitiative,
-  initiativeMap,
-  listInitiatives,
+  createProduct,
+  getProduct,
+  productMap,
+  listProducts,
   listWorkItems,
   requireStore,
 } from "./src/store.js";
 import { emitPlanChange } from "./src/plan-events.js";
-import { renderInitiativeMap } from "./src/work-map.js";
+import { renderProductMap } from "./src/work-map.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;
 
 /** Catalog group label. Code Mode truncates this at ~119 characters. */
-export const INITIATIVE_NAMESPACE = {
-  name: "initiative",
-  description: "User initiatives: groups of needs across repositories.",
+export const PRODUCT_NAMESPACE = {
+  name: "product",
+  description: "User products: groups of needs across repositories.",
 } as const;
 
 function fail(error: string): ToolResult {
@@ -37,11 +37,11 @@ function fail(error: string): ToolResult {
 const listInput = z.object({});
 
 const createInput = z.object({
-  name: z.string().min(1).max(200).describe("Initiative name."),
+  name: z.string().min(1).max(200).describe("Product name."),
 });
 
 const getInput = z.object({
-  id: z.string().min(1).describe("Initiative id."),
+  id: z.string().min(1).describe("Product id."),
 });
 
 type GetText = {
@@ -86,30 +86,30 @@ async function serverLocale(ctx: Ctx): Promise<NotificationLocale> {
   }
 }
 
-export function listInitiativeTool(ctx: Ctx) {
+export function listProductTool(ctx: Ctx) {
   return {
     name: "list",
-    description: "List initiatives: id, name, repositories and item counts.",
+    description: "List products: id, name, repositories and item counts.",
     input: listInput,
     async execute(_input: z.infer<typeof listInput>): Promise<ToolResult> {
       try {
         const store = await requireStore();
-        const initiatives = listInitiatives(store.db);
-        if (initiatives.length === 0) {
+        const products = listProducts(store.db);
+        if (products.length === 0) {
           return {
-            content: "Nenhuma iniciativa ainda. Crie a primeira com initiative.create.",
+            content: "Nenhum produto ainda. Crie o primeiro com product.create.",
             metadata: { count: 0 },
           };
         }
-        const lines = initiatives.map((initiative) => {
-          const items = listWorkItems(store.db, initiative.id).length;
-          return `- ${initiative.name} (id=${initiative.id}, ${items} itens, ${initiative.repos.length} repositórios)`;
+        const lines = products.map((product) => {
+          const items = listWorkItems(store.db, product.id).length;
+          return `- ${product.name} (id=${product.id}, ${items} itens, ${product.repos.length} repositórios)`;
         });
         return {
-          content: [`Initiatives (${initiatives.length}):`, ...lines].join("\n"),
+          content: [`Products (${products.length}):`, ...lines].join("\n"),
           metadata: {
-            count: initiatives.length,
-            initiativeIDs: initiatives.map((initiative) => initiative.id),
+            count: products.length,
+            productIDs: products.map((product) => product.id),
           },
         };
       } catch (error) {
@@ -119,22 +119,22 @@ export function listInitiativeTool(ctx: Ctx) {
   };
 }
 
-export function createInitiativeTool(ctx: Ctx) {
+export function createProductTool(ctx: Ctx) {
   return {
     name: "create",
-    description: "Create an initiative from a name.",
+    description: "Create a product from a name.",
     input: createInput,
     async execute(input: z.infer<typeof createInput>): Promise<ToolResult> {
       try {
         const store = await requireStore();
-        const result = createInitiative(store.db, {
+        const result = createProduct(store.db, {
           name: input.name,
         });
         if (!result.ok) return fail(result.error);
         emitPlanChange({ sessionID: "" });
         return {
-          content: `Iniciativa "${result.initiative.name}" criada (id=${result.initiative.id}). Repositórios entram pelo Planejar; use work.save com initiativeID para criar itens.`,
-          metadata: { initiativeID: result.initiative.id, name: result.initiative.name },
+          content: `Produto "${result.product.name}" criada (id=${result.product.id}). Repositórios entram pelo Planejar; use work.save com productID para criar itens.`,
+          metadata: { productID: result.product.id, name: result.product.name },
         };
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));
@@ -145,32 +145,32 @@ export function createInitiativeTool(ctx: Ctx) {
 
 /**
  * The overview plus the work map: what a planning session needs to place a
- * card in the initiative without already having the seed.
+ * card in the product without already having the seed.
  */
-export function getInitiativeTool(ctx: Ctx) {
+export function getProductTool(ctx: Ctx) {
   return {
     name: "get",
-    description: "Read an initiative: overview, repositories and the work map.",
+    description: "Read a product: overview, repositories and the work map.",
     input: getInput,
     async execute(input: z.infer<typeof getInput>): Promise<ToolResult> {
       try {
         const store = await requireStore();
-        const initiative = getInitiative(store.db, input.id);
-        if (!initiative) return fail(`iniciativa não encontrada: ${input.id}`);
+        const product = getProduct(store.db, input.id);
+        if (!product) return fail(`produto não encontrado: ${input.id}`);
         const text = GET_TEXT[await serverLocale(ctx)];
-        const items = initiativeMap(store.db, initiative.id);
-        const map = renderInitiativeMap(items, { blockedBy: text.blockedBy, more: text.more });
-        const repos = initiative.repos.length
-          ? initiative.repos
+        const items = productMap(store.db, product.id);
+        const map = renderProductMap(items, { blockedBy: text.blockedBy, more: text.more });
+        const repos = product.repos.length
+          ? product.repos
               .map((repo) => `${repo.directory}${repo.primary ? ` (${text.primary})` : ""}`)
               .join(", ")
           : "—";
         const lines = [
-          `# ${initiative.name} (id=${initiative.id})`,
+          `# ${product.name} (id=${product.id})`,
           "",
           `${text.repos}: ${repos}`,
-          ...(initiative.base_branch ? [`${text.base}: ${initiative.base_branch}`] : []),
-          ...(initiative.overview ? ["", `## ${text.overview}`, "", initiative.overview] : []),
+          ...(product.base_branch ? [`${text.base}: ${product.base_branch}`] : []),
+          ...(product.overview ? ["", `## ${text.overview}`, "", product.overview] : []),
           "",
           `## ${text.items} (${items.length})`,
           ...(map ? ["", map] : ["", text.empty]),
@@ -178,10 +178,10 @@ export function getInitiativeTool(ctx: Ctx) {
         return {
           content: lines.join("\n"),
           metadata: {
-            initiativeID: initiative.id,
+            productID: product.id,
             items: items.length,
             itemIDs: items.map((item) => item.id),
-            hasOverview: Boolean(initiative.overview),
+            hasOverview: Boolean(product.overview),
           },
         };
       } catch (error) {

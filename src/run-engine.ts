@@ -1,5 +1,5 @@
 /**
- * Initiative run engine (F4). The pure decisions live in `run-scheduler.ts`; this
+ * Product run engine (F4). The pure decisions live in `run-scheduler.ts`; this
  * module owns the side effects: preflight, the integration branch, one
  * worktree/branch and one executor session per item, the wait for the plan to
  * finish, and the hand-off to the merge queue.
@@ -34,7 +34,7 @@ import {
   enqueueMerge,
   getPlan,
   getPlanByWorkItem,
-  getInitiative,
+  getProduct,
   getRun,
   getRunItem,
   getWorkItem,
@@ -49,7 +49,7 @@ import {
   workItemDeps,
   type Db,
   type Plan,
-  type Initiative,
+  type Product,
   type RunItemRow,
   type RunItemStatus,
   type RunRow,
@@ -73,7 +73,7 @@ type Ctx = Plugin.Context;
 export type PreflightItem = { item: WorkItemRow; plan: Plan; deps: string[] };
 
 export type Preflight = {
-  initiative: Initiative;
+  product: Product;
   repo: string;
   baseRef: string;
   maxParallel: number;
@@ -82,9 +82,9 @@ export type Preflight = {
 
 /** Why a run cannot start, as data: the UI translates `code` and fills `args`. */
 export type BlockerCode =
-  | "initiative_missing"
+  | "product_missing"
   | "no_repo"
-  | "directory_not_in_initiative"
+  | "directory_not_in_product"
   | "not_git"
   | "no_base_ref"
   | "base_ref_missing"
@@ -102,15 +102,15 @@ export type PreflightBlocker = { code: BlockerCode; args?: readonly string[] };
 export type PreflightResult = { ok: true; value: Preflight } | { ok: false; blockers: PreflightBlocker[] };
 
 /** The repositório the run operates on: the session's repo when it is one. */
-function runLocation(initiative: Initiative, directory: string): Initiative["repos"][number] | undefined {
+function runLocation(product: Product, directory: string): Product["repos"][number] | undefined {
   const target = normalizeWorkspaceDirectory(directory);
   return (
-    initiative.repos
+    product.repos
       .filter((repo) => {
         const base = normalizeWorkspaceDirectory(repo.directory);
         return target === base || target.startsWith(base === "/" ? "/" : `${base}/`);
       })
-      .sort((a, b) => b.directory.length - a.directory.length)[0] ?? initiative.repos.find((entry) => entry.primary)
+      .sort((a, b) => b.directory.length - a.directory.length)[0] ?? product.repos.find((entry) => entry.primary)
   );
 }
 
@@ -120,31 +120,31 @@ function runLocation(initiative: Initiative, directory: string): Initiative["rep
  * same repositório and a graph without cycles. Ready items without a plan are
  * simply not part of this run.
  *
- * The repository is not required on the initiative: an item resolves to its own
+ * The repository is not required on the product: an item resolves to its own
  * `repo_id`, else to the project its plan was saved from, so a grouped backlog
  * runs from what its plans already know.
  */
-export async function preflightRun(db: Db, initiativeID: string, directory: string): Promise<PreflightResult> {
+export async function preflightRun(db: Db, productID: string, directory: string): Promise<PreflightResult> {
   const blockers: PreflightBlocker[] = [];
-  const initiative = getInitiative(db, initiativeID);
-  if (!initiative) {
-    return { ok: false, blockers: [{ code: "initiative_missing", args: [initiativeID] }] };
+  const product = getProduct(db, productID);
+  if (!product) {
+    return { ok: false, blockers: [{ code: "product_missing", args: [productID] }] };
   }
 
-  const active = activeRun(db, initiativeID);
+  const active = activeRun(db, productID);
   if (active) blockers.push({ code: "active_run", args: [active.id] });
 
   // The footprint may have changed since the last plan save; the scheduler
   // depends on it being current.
-  recomputeImplicitDeps(db, initiativeID);
+  recomputeImplicitDeps(db, productID);
 
   // The repository the surface points at (the session's, when it belongs to
-  // the initiative). Empty for an initiative with no repository: then the
+  // the product). Empty for a product with no repository: then the
   // plans decide.
-  const repoEntry = runLocation(initiative, directory);
+  const repoEntry = runLocation(product, directory);
   const declared = normalizeWorkspaceDirectory(repoEntry?.directory ?? directory);
 
-  const ready = listWorkItems(db, initiativeID).filter((item) => item.status === "ready");
+  const ready = listWorkItems(db, productID).filter((item) => item.status === "ready");
   const readyIDs = new Set(ready.map((item) => item.id));
   const candidates: { item: WorkItemRow; plan: Plan; deps: string[]; dir: string }[] = [];
   for (const item of ready) {
@@ -154,9 +154,9 @@ export async function preflightRun(db: Db, initiativeID: string, directory: stri
       blockers.push({ code: "plan_without_steps", args: [item.title] });
       continue;
     }
-    const itemRepo = item.repo_id ? initiative.repos.find((entry) => entry.id === item.repo_id) : undefined;
+    const itemRepo = item.repo_id ? product.repos.find((entry) => entry.id === item.repo_id) : undefined;
     // Its own repository, the declared one, else the project the plan was saved
-    // from — a repo-less initiative still runs from what its plans know.
+    // from — a repo-less product still runs from what its plans know.
     const dir = normalizeWorkspaceDirectory(itemRepo?.directory || declared || plan.project_directory || "");
     if (!dir) {
       blockers.push({ code: "item_without_repo", args: [item.title] });
@@ -185,7 +185,7 @@ export async function preflightRun(db: Db, initiativeID: string, directory: stri
   if (!repo) return { ok: false, blockers: [...blockers, { code: "no_repo" }] };
 
   if (!(await isGitRepo(repo))) blockers.push({ code: "not_git", args: [repo] });
-  const baseRef = initiative.base_branch?.trim() || (await defaultBranch(repo));
+  const baseRef = product.base_branch?.trim() || (await defaultBranch(repo));
   if (!baseRef) blockers.push({ code: "no_base_ref" });
   else if (!(await refExists(repo, baseRef))) blockers.push({ code: "base_ref_missing", args: [baseRef] });
 
@@ -208,10 +208,10 @@ export async function preflightRun(db: Db, initiativeID: string, directory: stri
   return {
     ok: true,
     value: {
-      initiative,
+      product,
       repo,
       baseRef: baseRef!,
-      maxParallel: initiative.max_parallel,
+      maxParallel: product.max_parallel,
       items: selected,
     },
   };
@@ -231,16 +231,16 @@ function notifyChange(sessionID?: string | null): void {
 
 /**
  * The repo of a run: the one persisted at start (derived from the plans), with
- * the initiative's primary as the fallback for runs older than schema v9.
+ * the product's primary as the fallback for runs older than schema v9.
  */
 function runRepo(db: Db, run: RunRow): string {
   if (run.repo) return run.repo;
-  const initiative = getInitiative(db, run.initiative_id);
-  const repo = initiative?.repos.find((entry) => entry.primary) ?? initiative?.repos[0];
+  const product = getProduct(db, run.product_id);
+  const repo = product?.repos.find((entry) => entry.primary) ?? product?.repos[0];
   return repo?.directory ?? "";
 }
 
-export type StartRunInput = { initiativeID: string; directory: string };
+export type StartRunInput = { productID: string; directory: string };
 /** A preflight failure comes back as `blockers`; anything else as `error`. */
 export type StartRunResult =
   | { ok: true; runID: string }
@@ -256,12 +256,12 @@ export type StartRunResult =
 function startSoloRun(
   ctx: Ctx,
   db: Db,
-  initiativeID: string,
+  productID: string,
   pre: Preflight,
   entry: PreflightItem,
 ): StartRunResult {
   const created = createRun(db, {
-    initiativeID,
+    productID,
     baseRef: pre.baseRef,
     maxParallel: 1,
     repo: pre.repo,
@@ -365,12 +365,12 @@ async function executeSoloItem(ctx: Ctx, db: Db, run: RunRow, entry: PreflightIt
 }
 
 /**
- * Starts a initiative run: preflight, the run row, the integration worktree and
+ * Starts a product run: preflight, the run row, the integration worktree and
  * the item rows, then the first scheduling pass. The call returns as soon as
  * the run is launched; items execute in the background.
  */
 export async function startProjectRun(ctx: Ctx, db: Db, input: StartRunInput): Promise<StartRunResult> {
-  const pre = await preflightRun(db, input.initiativeID, input.directory);
+  const pre = await preflightRun(db, input.productID, input.directory);
   if (!pre.ok) return { ok: false, blockers: pre.blockers };
 
   // A single item, with nobody else in the repository and a clean tree, needs
@@ -379,12 +379,12 @@ export async function startProjectRun(ctx: Ctx, db: Db, input: StartRunInput): P
   if (pre.value.items.length === 1) {
     const only = pre.value.items[0]!;
     if (!isRepoBusy(db, pre.value.repo) && (await treeClean(pre.value.repo))) {
-      return startSoloRun(ctx, db, input.initiativeID, pre.value, only);
+      return startSoloRun(ctx, db, input.productID, pre.value, only);
     }
   }
 
   const created = createRun(db, {
-    initiativeID: input.initiativeID,
+    productID: input.productID,
     baseRef: pre.value.baseRef,
     maxParallel: pre.value.maxParallel,
     repo: pre.value.repo,

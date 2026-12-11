@@ -12,7 +12,7 @@ import type { WorkItemRow } from "../src/store";
 
 const item = (id: string, overrides: Partial<WorkItemRow> = {}): WorkItemRow => ({
   id,
-  initiative_id: "p1",
+  product_id: "p1",
   repo_id: null,
   parent_id: null,
   title: `Item ${id}`,

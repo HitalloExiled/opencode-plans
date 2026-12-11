@@ -2,7 +2,7 @@
  * The "Plan" picker: choose the OpenCode project where the planning session
  * opens. It lists the projects the host already knows and accepts an absolute
  * path for a new one. The chosen directory becomes a repository of the
- * initiative and the item's repository, then the session starts there.
+ * product and the item's repository, then the session starts there.
  */
 
 import { onMount } from "solid-js";
@@ -45,7 +45,7 @@ function PlanDialog(props: PlanDialogInput & { close: () => void }) {
   const onConfirm = async (directory: string) => {
     const ensured = await props.server.client
       .rpc(PlansRpc)
-      .ensureInitiativeRepo({ initiativeID: props.detail.initiative.id, directory });
+      .ensureProductRepo({ productID: props.detail.product.id, directory });
     if (!ensured.ok || !ensured.repo) {
       throw new Error(ensured.error ?? t("work.plan.repoError"));
     }
@@ -75,7 +75,7 @@ function PlanDialog(props: PlanDialogInput & { close: () => void }) {
         <ProjectPicker
           ctx={props.ctx}
           server={props.server}
-          initial={repoForItem(props.detail.initiative, props.detail.item.repoID ?? null)?.directory}
+          initial={repoForItem(props.detail.product, props.detail.item.repoID ?? null)?.directory}
           confirmLabel={t("work.plan")}
           onConfirm={onConfirm}
           onCancel={props.close}

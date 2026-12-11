@@ -1,12 +1,12 @@
 /**
  * Work item registration: title and need. The item is created in the selected
- * initiative without a repository; the Plan picker associates one later.
+ * product without a repository; the Plan picker associates one later.
  */
 
 import { createSignal, onMount } from "solid-js";
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { ErrorBanner, SHARED_CSS } from "opencode-shared/gui";
-import { PlansRpc, type Initiative, type WorkItem } from "./contract";
+import { PlansRpc, type Product, type WorkItem } from "./contract";
 import { DIALOG_SURFACE_CSS } from "./dialog-surface";
 import { errorMessage } from "./errors";
 import { useT } from "./i18n";
@@ -17,7 +17,7 @@ const CSS = workItemDialogCss;
 export type WorkItemDialogInput = {
   ctx: Context;
   server: ServerRef;
-  initiative: Initiative;
+  product: Product;
   onCreated: (item: WorkItem) => void;
 };
 
@@ -48,7 +48,7 @@ function WorkItemDialog(props: WorkItemDialogInput & { close: () => void }) {
     setError(null);
     void props.server.client
       .rpc(PlansRpc)
-      .saveWorkItem({ initiativeID: props.initiative.id, title: value, body: body() })
+      .saveWorkItem({ productID: props.product.id, title: value, body: body() })
       .then((result) => {
         if (!result.ok || !result.item) {
           setError(result.error ?? t("work.create.error"));

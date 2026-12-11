@@ -42,7 +42,7 @@ describe("plans-flow role as a persisted message — agent matrix", () => {
     expect(system).toHaveLength(0);
     expect(spliced).toBe(plannerRole);
     expect(plannerRole).toContain("switch to the Executor agent");
-    expect(plannerRole).toContain("Tools remain allowed in this role: initiative.*, work.*, plans.*");
+    expect(plannerRole).toContain("Tools remain allowed in this role: product.*, work.*, plans.*");
     expect(reminder).toBe(PLANNER_REMINDER);
     // reminder first, role right before the prompt; nothing duplicated
     expect(messages).toHaveLength(3);

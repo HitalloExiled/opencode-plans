@@ -16,7 +16,7 @@ process.env.PLANS_DB = join(dir, "plans.db");
 const { createRpcHandlers } = await import("../src/rpc");
 const {
   addWorkItemDep,
-  createInitiative,
+  createProduct,
   createWorkItem,
   requireStore,
   savePlan,
@@ -478,10 +478,10 @@ describe("plan change events", () => {
 describe("work graph RPC", () => {
   test("returns nodes with plan progress and the edges with their kind", async () => {
     const store = await requireStore();
-    const initiative = createInitiative(store.db, { name: "Graph", repos: [{ directory: "/tmp/graph" }] });
-    if (!initiative.ok) throw new Error(initiative.error);
-    const a = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "A" });
-    const b = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "B" });
+    const product = createProduct(store.db, { name: "Graph", repos: [{ directory: "/tmp/graph" }] });
+    if (!product.ok) throw new Error(product.error);
+    const a = createWorkItem(store.db, { productID: product.product.id, title: "A" });
+    const b = createWorkItem(store.db, { productID: product.product.id, title: "B" });
     if (!a.ok || !b.ok) throw new Error("items");
     addWorkItemDep(store.db, { itemID: b.item.id, blocksID: a.item.id });
     // A is dropped, so B can be planned.
@@ -495,7 +495,7 @@ describe("work graph RPC", () => {
     });
     if (!plan.ok) throw new Error(plan.error);
 
-    const graph = await h.getWorkGraph({ initiativeID: initiative.initiative.id });
+    const graph = await h.getWorkGraph({ productID: product.product.id });
     expect(graph.nodes.map((node) => node.id).sort()).toEqual([a.item.id, b.item.id].sort());
     const nodeB = graph.nodes.find((node) => node.id === b.item.id);
     expect(nodeB?.plan).toEqual({
@@ -509,29 +509,29 @@ describe("work graph RPC", () => {
   });
 });
 
-describe("initiative RPC", () => {
+describe("product RPC", () => {
   test("creates without repositories, then renames it", async () => {
-    const created = await h.createInitiative({ name: "  Empty  " });
+    const created = await h.createProduct({ name: "  Empty  " });
     expect(created.ok).toBe(true);
-    if (!created.ok || !created.initiative) return;
-    expect(created.initiative.name).toBe("Empty");
-    expect(created.initiative.repos).toEqual([]);
+    if (!created.ok || !created.product) return;
+    expect(created.product.name).toBe("Empty");
+    expect(created.product.repos).toEqual([]);
 
-    const updated = await h.updateInitiative({
-      id: created.initiative.id,
+    const updated = await h.updateProduct({
+      id: created.product.id,
       name: "Empty 2",
     });
     expect(updated.ok).toBe(true);
-    if (!updated.ok || !updated.initiative) return;
-    expect(updated.initiative.name).toBe("Empty 2");
+    if (!updated.ok || !updated.product) return;
+    expect(updated.product.name).toBe("Empty 2");
   });
 });
 
 describe("work item without repository", () => {
-  test("creates it in the initiative with no repo", async () => {
-    const created = await h.createInitiative({ name: "No repo items" });
-    if (!created.ok || !created.initiative) throw new Error("initiative");
-    const saved = await h.saveWorkItem({ initiativeID: created.initiative.id, title: "No repo need" });
+  test("creates it in the product with no repo", async () => {
+    const created = await h.createProduct({ name: "No repo items" });
+    if (!created.ok || !created.product) throw new Error("product");
+    const saved = await h.saveWorkItem({ productID: created.product.id, title: "No repo need" });
     expect(saved.ok).toBe(true);
     if (!saved.ok || !saved.item) return;
     expect(saved.item.title).toBe("No repo need");
@@ -541,9 +541,9 @@ describe("work item without repository", () => {
 
 describe("setPlanWorkItem", () => {
   test("adopts a saved plan into an item, then unlinks it", async () => {
-    const created = await h.createInitiative({ name: "Adoption" });
-    if (!created.ok || !created.initiative) throw new Error("initiative");
-    const saved = await h.saveWorkItem({ initiativeID: created.initiative.id, title: "Adopt me" });
+    const created = await h.createProduct({ name: "Adoption" });
+    if (!created.ok || !created.product) throw new Error("product");
+    const saved = await h.saveWorkItem({ productID: created.product.id, title: "Adopt me" });
     if (!saved.ok || !saved.item) throw new Error("item");
     const plan = await makePlan("# Adopted\n\n- [ ] One\n");
 
@@ -559,9 +559,9 @@ describe("setPlanWorkItem", () => {
   });
 
   test("refuses an item another plan already owns", async () => {
-    const created = await h.createInitiative({ name: "Adoption clash" });
-    if (!created.ok || !created.initiative) throw new Error("initiative");
-    const saved = await h.saveWorkItem({ initiativeID: created.initiative.id, title: "Clash" });
+    const created = await h.createProduct({ name: "Adoption clash" });
+    if (!created.ok || !created.product) throw new Error("product");
+    const saved = await h.saveWorkItem({ productID: created.product.id, title: "Clash" });
     if (!saved.ok || !saved.item) throw new Error("item");
     const first = await makePlan("# First\n\n- [ ] One\n");
     const second = await makePlan("# Second\n\n- [ ] One\n");
@@ -576,11 +576,11 @@ describe("setPlanWorkItem", () => {
 describe("planning gate (tool and RPC)", () => {
   async function setupItems(repo = "/tmp/gate") {
     const store = await requireStore();
-    const initiative = createInitiative(store.db, { name: "Gate", repos: [{ directory: repo }] });
-    if (!initiative.ok) throw new Error(initiative.error);
-    const dep = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "Dep" });
+    const product = createProduct(store.db, { name: "Gate", repos: [{ directory: repo }] });
+    if (!product.ok) throw new Error(product.error);
+    const dep = createWorkItem(store.db, { productID: product.product.id, title: "Dep" });
     if (!dep.ok) throw new Error(dep.error);
-    const item = createWorkItem(store.db, { initiativeID: initiative.initiative.id, title: "Item" });
+    const item = createWorkItem(store.db, { productID: product.product.id, title: "Item" });
     if (!item.ok) throw new Error(item.error);
     const added = addWorkItemDep(store.db, { itemID: item.item.id, blocksID: dep.item.id });
     if (!added.ok) throw new Error(added.error);

@@ -127,7 +127,7 @@ async function nativeDb(path: string): Promise<Db> {
 /* Schema DDL (embedded; all idempotent via IF NOT EXISTS)             */
 /* ------------------------------------------------------------------ */
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 const BASE_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS plans (
@@ -156,10 +156,10 @@ const BASE_SCHEMA = [
     PRIMARY KEY (plan_id, position)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_plan_steps_plan ON plan_steps(plan_id, position)`,
-  // v3 — work items (US-01): a work item belongs to the user's INITIATIVE,
-  // which groups N repositories. `work_items.initiative_id` is ours, NOT the
+  // v3 — work items (US-01): a work item belongs to the user's PRODUCT,
+  // which groups N repositories. `work_items.product_id` is ours, NOT the
   // OpenCode project id stored in `plans.project_id`.
-  `CREATE TABLE IF NOT EXISTS initiatives (
+  `CREATE TABLE IF NOT EXISTS products (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     overview TEXT,
@@ -169,19 +169,19 @@ const BASE_SCHEMA = [
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS initiative_repos (
+  `CREATE TABLE IF NOT EXISTS product_repos (
     id TEXT PRIMARY KEY,
-    initiative_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
     directory TEXT NOT NULL UNIQUE,
     label TEXT NOT NULL,
     is_primary INTEGER NOT NULL DEFAULT 0,
     position INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_initiative_repos_initiative ON initiative_repos(initiative_id, position)`,
+  `CREATE INDEX IF NOT EXISTS idx_product_repos_product ON product_repos(product_id, position)`,
   `CREATE TABLE IF NOT EXISTS work_items (
     id TEXT PRIMARY KEY,
-    initiative_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
     repo_id TEXT,
     parent_id TEXT,
     title TEXT NOT NULL,
@@ -193,8 +193,8 @@ const BASE_SCHEMA = [
     updated_at TEXT NOT NULL,
     closed_at TEXT
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_work_items_initiative ON work_items(initiative_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_work_items_initiative_status ON work_items(initiative_id, status, rank)`,
+  `CREATE INDEX IF NOT EXISTS idx_work_items_product ON work_items(product_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_work_items_product_status ON work_items(product_id, status, rank)`,
   `CREATE INDEX IF NOT EXISTS idx_work_items_repo ON work_items(repo_id)`,
   // v4 — dependencies: `item_id` is blocked by `blocks_id`. `kind`/`reason`
   // are ready for the implicit dependencies of the project runner (F4).
@@ -208,11 +208,11 @@ const BASE_SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_work_item_deps_item ON work_item_deps(item_id)`,
   `CREATE INDEX IF NOT EXISTS idx_work_item_deps_blocks ON work_item_deps(blocks_id)`,
-  // v6 — initiative runs (F4): a run executes an initiative graph in
+  // v6 — product runs (F4): a run executes a product graph in
   // parallel, each item isolated in its own branch/worktree and merged once.
   `CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
-    initiative_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
     base_ref TEXT NOT NULL,
     repo TEXT,
     status TEXT NOT NULL,
@@ -222,8 +222,8 @@ const BASE_SCHEMA = [
     finished_at TEXT,
     error TEXT
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_active ON runs(initiative_id) WHERE status IN ('running', 'interrupted')`,
-  `CREATE INDEX IF NOT EXISTS idx_runs_initiative ON runs(initiative_id, started_at DESC)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_active ON runs(product_id) WHERE status IN ('running', 'interrupted')`,
+  `CREATE INDEX IF NOT EXISTS idx_runs_product ON runs(product_id, started_at DESC)`,
   // v14 — the merge session of manual executions, one per repository (runs keep
   // theirs on `runs.merge_session_id`).
   `CREATE TABLE IF NOT EXISTS merge_sessions (
@@ -249,7 +249,7 @@ const BASE_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS merge_queue (
     id TEXT PRIMARY KEY,
     run_id TEXT,
-    initiative_id TEXT,
+    product_id TEXT,
     repo TEXT,
     work_item_id TEXT NOT NULL,
     status TEXT NOT NULL,
@@ -304,36 +304,72 @@ export function initSchema(db: Db): void {
   // v7 — rename BEFORE applying BASE_SCHEMA: creating the new empty tables
   // first would skip the rename and strand the old rows in `projects`.
   if (hasTable(db, "projects")) {
-    if (hasTable(db, "initiatives")) {
+    if (hasTable(db, "products")) {
       // A previous aborted migration can leave empty new tables behind; they
       // carry no data, so the old table wins.
-      const rows = (db.prepare("SELECT COUNT(*) AS c FROM initiatives").get() as { c?: number }).c ?? 0;
+      const rows = (db.prepare("SELECT COUNT(*) AS c FROM products").get() as { c?: number }).c ?? 0;
       if (rows === 0) {
-        db.prepare("DROP TABLE initiatives").run();
-        if (hasTable(db, "initiative_repos")) {
-          const repos = (db.prepare("SELECT COUNT(*) AS c FROM initiative_repos").get() as { c?: number }).c ?? 0;
-          if (repos === 0) db.prepare("DROP TABLE initiative_repos").run();
+        db.prepare("DROP TABLE products").run();
+        if (hasTable(db, "product_repos")) {
+          const repos = (db.prepare("SELECT COUNT(*) AS c FROM product_repos").get() as { c?: number }).c ?? 0;
+          if (repos === 0) db.prepare("DROP TABLE product_repos").run();
         }
       }
     }
-    if (!hasTable(db, "initiatives")) {
-      db.prepare("ALTER TABLE projects RENAME TO initiatives").run();
+    if (!hasTable(db, "products")) {
+      db.prepare("ALTER TABLE projects RENAME TO products").run();
     }
   }
-  if (hasTable(db, "project_locations") && !hasTable(db, "initiative_repos")) {
-    db.prepare("ALTER TABLE project_locations RENAME TO initiative_repos").run();
+  if (hasTable(db, "project_locations") && !hasTable(db, "product_repos")) {
+    db.prepare("ALTER TABLE project_locations RENAME TO product_repos").run();
   }
-  if (hasTable(db, "initiative_repos") && hasColumn(db, "initiative_repos", "project_id")) {
-    db.prepare("ALTER TABLE initiative_repos RENAME COLUMN project_id TO initiative_id").run();
+  if (hasTable(db, "product_repos") && hasColumn(db, "product_repos", "project_id")) {
+    db.prepare("ALTER TABLE product_repos RENAME COLUMN project_id TO product_id").run();
   }
   if (hasTable(db, "work_items") && hasColumn(db, "work_items", "project_id")) {
-    db.prepare("ALTER TABLE work_items RENAME COLUMN project_id TO initiative_id").run();
+    db.prepare("ALTER TABLE work_items RENAME COLUMN project_id TO product_id").run();
   }
   if (hasTable(db, "work_items") && hasColumn(db, "work_items", "location_id")) {
     db.prepare("ALTER TABLE work_items RENAME COLUMN location_id TO repo_id").run();
   }
   if (hasTable(db, "runs") && hasColumn(db, "runs", "project_id")) {
-    db.prepare("ALTER TABLE runs RENAME COLUMN project_id TO initiative_id").run();
+    db.prepare("ALTER TABLE runs RENAME COLUMN project_id TO product_id").run();
+  }
+
+  // v15 — rename BEFORE applying BASE_SCHEMA: creating the new empty tables
+  // first would skip the rename and strand the old rows in `initiatives`. The
+  // concept was renamed initiative -> product; v7 introduced `initiatives`.
+  if (hasTable(db, "initiatives")) {
+    if (hasTable(db, "products")) {
+      // A previous aborted migration can leave empty new tables behind; they
+      // carry no data, so the old table wins.
+      const rows = (db.prepare("SELECT COUNT(*) AS c FROM products").get() as { c?: number }).c ?? 0;
+      if (rows === 0) {
+        db.prepare("DROP TABLE products").run();
+        if (hasTable(db, "product_repos")) {
+          const repos = (db.prepare("SELECT COUNT(*) AS c FROM product_repos").get() as { c?: number }).c ?? 0;
+          if (repos === 0) db.prepare("DROP TABLE product_repos").run();
+        }
+      }
+    }
+    if (!hasTable(db, "products")) {
+      db.prepare("ALTER TABLE initiatives RENAME TO products").run();
+    }
+  }
+  if (hasTable(db, "initiative_repos") && !hasTable(db, "product_repos")) {
+    db.prepare("ALTER TABLE initiative_repos RENAME TO product_repos").run();
+  }
+  if (hasTable(db, "product_repos") && hasColumn(db, "product_repos", "initiative_id")) {
+    db.prepare("ALTER TABLE product_repos RENAME COLUMN initiative_id TO product_id").run();
+  }
+  if (hasTable(db, "work_items") && hasColumn(db, "work_items", "initiative_id")) {
+    db.prepare("ALTER TABLE work_items RENAME COLUMN initiative_id TO product_id").run();
+  }
+  if (hasTable(db, "runs") && hasColumn(db, "runs", "initiative_id")) {
+    db.prepare("ALTER TABLE runs RENAME COLUMN initiative_id TO product_id").run();
+  }
+  if (hasTable(db, "merge_queue") && hasColumn(db, "merge_queue", "initiative_id")) {
+    db.prepare("ALTER TABLE merge_queue RENAME COLUMN initiative_id TO product_id").run();
   }
 
   apply(db, BASE_SCHEMA);
@@ -367,39 +403,45 @@ export function initSchema(db: Db): void {
   db.prepare("DROP INDEX IF EXISTS idx_work_items_project_status").run();
   db.prepare("DROP INDEX IF EXISTS idx_work_items_location").run();
   db.prepare("DROP INDEX IF EXISTS idx_runs_project").run();
+  // v15 — the initiative-era index names follow the renamed tables; drop them
+  // so the new product-named ones below are the only ones.
+  db.prepare("DROP INDEX IF EXISTS idx_initiative_repos_initiative").run();
+  db.prepare("DROP INDEX IF EXISTS idx_work_items_initiative").run();
+  db.prepare("DROP INDEX IF EXISTS idx_work_items_initiative_status").run();
+  db.prepare("DROP INDEX IF EXISTS idx_runs_initiative").run();
   db.prepare(
-    "CREATE INDEX IF NOT EXISTS idx_initiative_repos_initiative ON initiative_repos(initiative_id, position)",
+    "CREATE INDEX IF NOT EXISTS idx_product_repos_product ON product_repos(product_id, position)",
   ).run();
-  db.prepare("CREATE INDEX IF NOT EXISTS idx_work_items_initiative ON work_items(initiative_id)").run();
+  db.prepare("CREATE INDEX IF NOT EXISTS idx_work_items_product ON work_items(product_id)").run();
   db.prepare(
-    "CREATE INDEX IF NOT EXISTS idx_work_items_initiative_status ON work_items(initiative_id, status, rank)",
+    "CREATE INDEX IF NOT EXISTS idx_work_items_product_status ON work_items(product_id, status, rank)",
   ).run();
   db.prepare("CREATE INDEX IF NOT EXISTS idx_work_items_repo ON work_items(repo_id)").run();
   db.prepare(
-    "CREATE INDEX IF NOT EXISTS idx_runs_initiative ON runs(initiative_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_runs_product ON runs(product_id, started_at DESC)",
   ).run();
 
-  // v6 — per-initiative run settings (fresh databases already have them).
-  if (!hasColumn(db, "initiatives", "base_branch")) {
-    db.prepare("ALTER TABLE initiatives ADD COLUMN base_branch TEXT").run();
+  // v6 — per-product run settings (fresh databases already have them).
+  if (!hasColumn(db, "products", "base_branch")) {
+    db.prepare("ALTER TABLE products ADD COLUMN base_branch TEXT").run();
   }
-  if (!hasColumn(db, "initiatives", "max_parallel")) {
-    db.prepare("ALTER TABLE initiatives ADD COLUMN max_parallel INTEGER NOT NULL DEFAULT 2").run();
+  if (!hasColumn(db, "products", "max_parallel")) {
+    db.prepare("ALTER TABLE products ADD COLUMN max_parallel INTEGER NOT NULL DEFAULT 2").run();
   }
-  if (!hasColumn(db, "initiatives", "verify_command")) {
-    db.prepare("ALTER TABLE initiatives ADD COLUMN verify_command TEXT").run();
+  if (!hasColumn(db, "products", "verify_command")) {
+    db.prepare("ALTER TABLE products ADD COLUMN verify_command TEXT").run();
   }
-  // v13 — the column had no consumer; the overview carries the initiative text.
-  if (hasColumn(db, "initiatives", "description")) {
-    db.prepare("ALTER TABLE initiatives DROP COLUMN description").run();
+  // v13 — the column had no consumer; the overview carries the product text.
+  if (hasColumn(db, "products", "description")) {
+    db.prepare("ALTER TABLE products DROP COLUMN description").run();
   }
-  // v12 — the initiative's overview, read by the agent when it plans.
-  if (!hasColumn(db, "initiatives", "overview")) {
-    db.prepare("ALTER TABLE initiatives ADD COLUMN overview TEXT").run();
+  // v12 — the product's overview, read by the agent when it plans.
+  if (!hasColumn(db, "products", "overview")) {
+    db.prepare("ALTER TABLE products ADD COLUMN overview TEXT").run();
   }
 
   // v9 — the run's repository, derived from its plans. Nullable: runs created
-  // before this version fall back to the initiative's primary repository.
+  // before this version fall back to the product's primary repository.
   if (!hasColumn(db, "runs", "repo")) {
     db.prepare("ALTER TABLE runs ADD COLUMN repo TEXT").run();
   }
@@ -418,7 +460,7 @@ export function initSchema(db: Db): void {
         `CREATE TABLE merge_queue_v11 (
           id TEXT PRIMARY KEY,
           run_id TEXT,
-          initiative_id TEXT,
+          product_id TEXT,
           repo TEXT,
           work_item_id TEXT NOT NULL,
           status TEXT NOT NULL,
@@ -429,7 +471,7 @@ export function initSchema(db: Db): void {
         )`,
       ).run();
       db.prepare(
-        `INSERT INTO merge_queue_v11 (id, run_id, initiative_id, repo, work_item_id, status, enqueued_at, claimed_at, finished_at, error)
+        `INSERT INTO merge_queue_v11 (id, run_id, product_id, repo, work_item_id, status, enqueued_at, claimed_at, finished_at, error)
          SELECT id, run_id, NULL, NULL, work_item_id, status, enqueued_at, claimed_at, finished_at, error FROM merge_queue`,
       ).run();
       db.prepare("DROP TABLE merge_queue").run();
@@ -818,7 +860,7 @@ export function closeWorkItemForPlan(
     // Every execution waits for a merge: outside a run the item queues one
     // instead of closing. `merge.done` is what closes it.
     enqueueManualMerge(db, {
-      initiativeID: item.initiative_id,
+      productID: item.product_id,
       repo: plan.project_directory,
       workItemID: item.id,
     });
@@ -1286,16 +1328,16 @@ export function renderDoctor(info: DoctorInfo): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Work items — user initiatives and containment (US-01)                  */
+/* Work items — user products and containment (US-01)                  */
 /* ------------------------------------------------------------------ */
 
 export type WorkItemStatus = "backlog" | "ready" | "doing" | "blocked" | "done" | "dropped";
 export type WorkOrigin = "user" | "agent";
 
-export type InitiativeRow = {
+export type ProductRow = {
   id: string;
   name: string;
-  /** The overview: what the initiative is, for humans and for planning. */
+  /** The overview: what the product is, for humans and for planning. */
   overview: string | null;
   /** Integration base for runs; null means the repo default branch. */
   base_branch: string | null;
@@ -1305,9 +1347,9 @@ export type InitiativeRow = {
   updated_at: string;
 };
 
-export type InitiativeRepoRow = {
+export type ProductRepoRow = {
   id: string;
-  initiative_id: string;
+  product_id: string;
   directory: string;
   label: string;
   primary: boolean;
@@ -1315,11 +1357,11 @@ export type InitiativeRepoRow = {
   created_at: string;
 };
 
-export type Initiative = InitiativeRow & { repos: InitiativeRepoRow[] };
+export type Product = ProductRow & { repos: ProductRepoRow[] };
 
 export type WorkItemRow = {
   id: string;
-  initiative_id: string;
+  product_id: string;
   repo_id: string | null;
   parent_id: string | null;
   title: string;
@@ -1349,7 +1391,7 @@ export function normalizeWorkspaceDirectory(directory: string): string {
 
 type RepoRow = {
   id: string;
-  initiative_id: string;
+  product_id: string;
   directory: string;
   label: string;
   is_primary: number;
@@ -1357,10 +1399,10 @@ type RepoRow = {
   created_at: string;
 };
 
-function repoFrom(row: RepoRow): InitiativeRepoRow {
+function repoFrom(row: RepoRow): ProductRepoRow {
   return {
     id: row.id,
-    initiative_id: row.initiative_id,
+    product_id: row.product_id,
     directory: row.directory,
     label: row.label,
     primary: row.is_primary === 1,
@@ -1369,48 +1411,48 @@ function repoFrom(row: RepoRow): InitiativeRepoRow {
   };
 }
 
-function reposFor(db: Db, initiativeID: string): InitiativeRepoRow[] {
+function reposFor(db: Db, productID: string): ProductRepoRow[] {
   const rows = db
-    .prepare("SELECT * FROM initiative_repos WHERE initiative_id = ? ORDER BY position ASC, created_at ASC")
-    .all(initiativeID) as RepoRow[];
+    .prepare("SELECT * FROM product_repos WHERE product_id = ? ORDER BY position ASC, created_at ASC")
+    .all(productID) as RepoRow[];
   return rows.map(repoFrom);
 }
 
-/** The initiative a repo already belongs to, if any. */
+/** The product a repo already belongs to, if any. */
 function repoOwner(db: Db, directory: string): string | undefined {
-  const row = db.prepare("SELECT initiative_id FROM initiative_repos WHERE directory = ?").get(directory) as
-    | { initiative_id?: string }
+  const row = db.prepare("SELECT product_id FROM product_repos WHERE directory = ?").get(directory) as
+    | { product_id?: string }
     | undefined;
-  return row?.initiative_id;
+  return row?.product_id;
 }
 
-export function getInitiative(db: Db, id: string): Initiative | undefined {
-  const row = db.prepare("SELECT * FROM initiatives WHERE id = ?").get(id) as InitiativeRow | undefined;
+export function getProduct(db: Db, id: string): Product | undefined {
+  const row = db.prepare("SELECT * FROM products WHERE id = ?").get(id) as ProductRow | undefined;
   if (!row) return undefined;
   return { ...row, repos: reposFor(db, id) };
 }
 
-export function listInitiatives(db: Db): Initiative[] {
-  const rows = db.prepare("SELECT * FROM initiatives ORDER BY updated_at DESC, name ASC").all() as InitiativeRow[];
+export function listProducts(db: Db): Product[] {
+  const rows = db.prepare("SELECT * FROM products ORDER BY updated_at DESC, name ASC").all() as ProductRow[];
   return rows.map((row) => ({ ...row, repos: reposFor(db, row.id) }));
 }
 
-export type UpdateInitiativeInput = {
+export type UpdateProductInput = {
   id: string;
   name?: string | undefined;
   overview?: string | null | undefined;
 };
 
 /** Renames and/or rewrites the overview; omitted fields are kept. */
-export function updateInitiative(db: Db, input: UpdateInitiativeInput): InitiativeOk | WorkStoreError {
-  const current = getInitiative(db, input.id);
-  if (!current) return { ok: false, error: `iniciativa não encontrada: ${input.id}` };
+export function updateProduct(db: Db, input: UpdateProductInput): ProductOk | WorkStoreError {
+  const current = getProduct(db, input.id);
+  if (!current) return { ok: false, error: `produto não encontrado: ${input.id}` };
   const name = input.name === undefined ? current.name : input.name.trim();
-  if (!name) return { ok: false, error: "o nome da iniciativa é obrigatório" };
+  if (!name) return { ok: false, error: "o nome do produto é obrigatório" };
   const overview = input.overview === undefined ? current.overview : input.overview?.trim() || null;
 
   try {
-    db.prepare("UPDATE initiatives SET name = ?, overview = ?, updated_at = ? WHERE id = ?").run(
+    db.prepare("UPDATE products SET name = ?, overview = ?, updated_at = ? WHERE id = ?").run(
       name,
       overview,
       nowTimestamp(),
@@ -1419,34 +1461,34 @@ export function updateInitiative(db: Db, input: UpdateInitiativeInput): Initiati
   } catch (error) {
     return { ok: false, error: reason(error) };
   }
-  const initiative = getInitiative(db, input.id);
-  if (!initiative) return { ok: false, error: "iniciativa não encontrada após a atualização" };
-  return { ok: true, initiative };
+  const product = getProduct(db, input.id);
+  if (!product) return { ok: false, error: "produto não encontrado após a atualização" };
+  return { ok: true, product };
 }
 
-export type InitiativeRepoInput = {
+export type ProductRepoInput = {
   directory: string;
   label?: string | undefined;
 };
 
-export type CreateInitiativeInput = {
+export type CreateProductInput = {
   name: string;
   overview?: string | null | undefined;
-  /** Repositories are optional: a new initiative can start empty. */
-  repos?: readonly InitiativeRepoInput[] | undefined;
+  /** Repositories are optional: a new product can start empty. */
+  repos?: readonly ProductRepoInput[] | undefined;
 };
 
-export type InitiativeOk = { ok: true; initiative: Initiative };
-export type RepoOk = { ok: true; repo: InitiativeRepoRow };
+export type ProductOk = { ok: true; product: Product };
+export type RepoOk = { ok: true; repo: ProductRepoRow };
 export type Ok = { ok: true };
 
 /**
- * A initiative is born with its repos: the first is `primary`, and a
- * directory can belong to one initiative only.
+ * A product is born with its repos: the first is `primary`, and a
+ * directory can belong to one product only.
  */
-export function createInitiative(db: Db, input: CreateInitiativeInput): InitiativeOk | WorkStoreError {
+export function createProduct(db: Db, input: CreateProductInput): ProductOk | WorkStoreError {
   const name = input.name.trim();
-  if (!name) return { ok: false, error: "o nome da iniciativa é obrigatório" };
+  if (!name) return { ok: false, error: "o nome do produto é obrigatório" };
   const overview = input.overview?.trim() || null;
 
   const repos = (input.repos ?? []).map((repo) => {
@@ -1465,7 +1507,7 @@ export function createInitiative(db: Db, input: CreateInitiativeInput): Initiati
     if (seen.has(repo.directory)) return { ok: false, error: `repositório duplicado: ${repo.directory}` };
     seen.add(repo.directory);
     if (repoOwner(db, repo.directory) !== undefined) {
-      return { ok: false, error: `o repositório ${repo.directory} já pertence a outra iniciativa` };
+      return { ok: false, error: `o repositório ${repo.directory} já pertence a outro produto` };
     }
   }
 
@@ -1474,11 +1516,11 @@ export function createInitiative(db: Db, input: CreateInitiativeInput): Initiati
   try {
     transaction(db, () => {
       db.prepare(
-        "INSERT INTO initiatives (id, name, overview, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO products (id, name, overview, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
       ).run(id, name, overview, now, now);
       repos.forEach((repo, index) => {
         db.prepare(
-          `INSERT INTO initiative_repos (id, initiative_id, directory, label, is_primary, position, created_at)
+          `INSERT INTO product_repos (id, product_id, directory, label, is_primary, position, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ).run(crypto.randomUUID(), id, repo.directory, repo.label, index === 0 ? 1 : 0, index, now);
       });
@@ -1487,21 +1529,21 @@ export function createInitiative(db: Db, input: CreateInitiativeInput): Initiati
     return { ok: false, error: reason(error) };
   }
 
-  const initiative = getInitiative(db, id);
-  if (!initiative) return { ok: false, error: "iniciativa não encontrada após a criação" };
-  return { ok: true, initiative };
+  const product = getProduct(db, id);
+  if (!product) return { ok: false, error: "produto não encontrado após a criação" };
+  return { ok: true, product };
 }
 
-export function addInitiativeRepo(db: Db, initiativeID: string, input: InitiativeRepoInput): RepoOk | WorkStoreError {
-  const initiative = getInitiative(db, initiativeID);
-  if (!initiative) return { ok: false, error: `iniciativa não encontrado: ${initiativeID}` };
+export function addProductRepo(db: Db, productID: string, input: ProductRepoInput): RepoOk | WorkStoreError {
+  const product = getProduct(db, productID);
+  if (!product) return { ok: false, error: `produto não encontrado: ${productID}` };
   const directory = normalizeWorkspaceDirectory(input.directory);
   if (!directory) return { ok: false, error: "o diretório do repositório é obrigatório" };
   if (!isAbsolute(directory)) {
     return { ok: false, error: `o repositório precisa de um caminho absoluto: ${directory}` };
   }
   const owner = repoOwner(db, directory);
-  if (owner !== undefined) return { ok: false, error: `o repositório ${directory} já pertence a outra iniciativa` };
+  if (owner !== undefined) return { ok: false, error: `o repositório ${directory} já pertence a outro produto` };
 
   const id = crypto.randomUUID();
   const now = nowTimestamp();
@@ -1509,15 +1551,15 @@ export function addInitiativeRepo(db: Db, initiativeID: string, input: Initiativ
   try {
     transaction(db, () => {
       db.prepare(
-        `INSERT INTO initiative_repos (id, initiative_id, directory, label, is_primary, position, created_at)
+        `INSERT INTO product_repos (id, product_id, directory, label, is_primary, position, created_at)
          VALUES (?, ?, ?, ?, 0, ?, ?)`,
-      ).run(id, initiativeID, directory, label, initiative.repos.length, now);
-      db.prepare("UPDATE initiatives SET updated_at = ? WHERE id = ?").run(now, initiativeID);
+      ).run(id, productID, directory, label, product.repos.length, now);
+      db.prepare("UPDATE products SET updated_at = ? WHERE id = ?").run(now, productID);
     });
   } catch (error) {
     return { ok: false, error: reason(error) };
   }
-  const row = db.prepare("SELECT * FROM initiative_repos WHERE id = ?").get(id) as RepoRow | undefined;
+  const row = db.prepare("SELECT * FROM product_repos WHERE id = ?").get(id) as RepoRow | undefined;
   if (!row) return { ok: false, error: "repositório não encontrado após a criação" };
   return { ok: true, repo: repoFrom(row) };
 }
@@ -1531,16 +1573,16 @@ export type RemoveLocationResult =
  * it, those items lose their repo (`repo_id = NULL`, falling back to
  * the primary when a plan starts) and the repo is removed.
  */
-export function removeInitiativeRepo(
+export function removeProductRepo(
   db: Db,
-  initiativeID: string,
+  productID: string,
   repoID: string,
   options: { confirm?: boolean } = {},
 ): RemoveLocationResult {
-  const initiative = getInitiative(db, initiativeID);
-  if (!initiative) return { ok: false, error: `iniciativa não encontrado: ${initiativeID}` };
-  const repo = initiative.repos.find((item) => item.id === repoID);
-  if (!repo) return { ok: false, error: "repositório não encontrado neste iniciativa" };
+  const product = getProduct(db, productID);
+  if (!product) return { ok: false, error: `produto não encontrado: ${productID}` };
+  const repo = product.repos.find((item) => item.id === repoID);
+  if (!repo) return { ok: false, error: "repositório não encontrado neste produto" };
 
   const counted = db.prepare("SELECT COUNT(*) AS c FROM work_items WHERE repo_id = ?").get(repoID) as
     | { c?: number }
@@ -1564,12 +1606,12 @@ export function removeInitiativeRepo(
           repoID,
         );
       }
-      db.prepare("DELETE FROM initiative_repos WHERE id = ?").run(repoID);
+      db.prepare("DELETE FROM product_repos WHERE id = ?").run(repoID);
       if (repo.primary) {
-        const next = initiative.repos.find((item) => item.id !== repoID);
-        if (next) db.prepare("UPDATE initiative_repos SET is_primary = 1 WHERE id = ?").run(next.id);
+        const next = product.repos.find((item) => item.id !== repoID);
+        if (next) db.prepare("UPDATE product_repos SET is_primary = 1 WHERE id = ?").run(next.id);
       }
-      db.prepare("UPDATE initiatives SET updated_at = ? WHERE id = ?").run(now, initiativeID);
+      db.prepare("UPDATE products SET updated_at = ? WHERE id = ?").run(now, productID);
     });
   } catch (error) {
     return { ok: false, error: reason(error) };
@@ -1577,18 +1619,18 @@ export function removeInitiativeRepo(
   return { ok: true };
 }
 
-export function setInitiativePrimary(db: Db, initiativeID: string, repoID: string): Ok | WorkStoreError {
-  const initiative = getInitiative(db, initiativeID);
-  if (!initiative) return { ok: false, error: `iniciativa não encontrado: ${initiativeID}` };
-  if (!initiative.repos.some((item) => item.id === repoID)) {
-    return { ok: false, error: "repositório não encontrado neste iniciativa" };
+export function setProductPrimary(db: Db, productID: string, repoID: string): Ok | WorkStoreError {
+  const product = getProduct(db, productID);
+  if (!product) return { ok: false, error: `produto não encontrado: ${productID}` };
+  if (!product.repos.some((item) => item.id === repoID)) {
+    return { ok: false, error: "repositório não encontrado neste produto" };
   }
   const now = nowTimestamp();
   try {
     transaction(db, () => {
-      db.prepare("UPDATE initiative_repos SET is_primary = 0 WHERE initiative_id = ?").run(initiativeID);
-      db.prepare("UPDATE initiative_repos SET is_primary = 1 WHERE id = ?").run(repoID);
-      db.prepare("UPDATE initiatives SET updated_at = ? WHERE id = ?").run(now, initiativeID);
+      db.prepare("UPDATE product_repos SET is_primary = 0 WHERE product_id = ?").run(productID);
+      db.prepare("UPDATE product_repos SET is_primary = 1 WHERE id = ?").run(repoID);
+      db.prepare("UPDATE products SET updated_at = ? WHERE id = ?").run(now, productID);
     });
   } catch (error) {
     return { ok: false, error: reason(error) };
@@ -1597,7 +1639,7 @@ export function setInitiativePrimary(db: Db, initiativeID: string, repoID: strin
 }
 
 export type CreateWorkItemInput = {
-  initiativeID: string;
+  productID: string;
   repoID?: string | undefined;
   title: string;
   body?: string | undefined;
@@ -1606,34 +1648,34 @@ export type CreateWorkItemInput = {
 
 export type WorkItemOk = { ok: true; item: WorkItemRow };
 
-function nextRank(db: Db, initiativeID: string, status: WorkItemStatus): number {
-  const row = db.prepare("SELECT COALESCE(MAX(rank), 0) AS r FROM work_items WHERE initiative_id = ? AND status = ?").get(
-    initiativeID,
+function nextRank(db: Db, productID: string, status: WorkItemStatus): number {
+  const row = db.prepare("SELECT COALESCE(MAX(rank), 0) AS r FROM work_items WHERE product_id = ? AND status = ?").get(
+    productID,
     status,
   ) as { r?: number } | undefined;
   return (row?.r ?? 0) + 1;
 }
 
 /**
- * US-01 slice: the item belongs to a initiative and, optionally, to one of its
+ * US-01 slice: the item belongs to a product and, optionally, to one of its
  * repos. Status/rank/parent/origin columns exist for the following USs;
  * here only the containment is enforced.
  */
 export function createWorkItem(db: Db, input: CreateWorkItemInput): WorkItemOk | WorkStoreError {
   const title = input.title.trim();
   if (!title) return { ok: false, error: "o título do work item é obrigatório" };
-  if (!input.initiativeID) return { ok: false, error: "initiativeID é obrigatório" };
-  const initiative = db.prepare("SELECT id FROM initiatives WHERE id = ?").get(input.initiativeID) as
+  if (!input.productID) return { ok: false, error: "productID é obrigatório" };
+  const product = db.prepare("SELECT id FROM products WHERE id = ?").get(input.productID) as
     | { id?: string }
     | undefined;
-  if (!initiative?.id) return { ok: false, error: `iniciativa não encontrado: ${input.initiativeID}` };
+  if (!product?.id) return { ok: false, error: `produto não encontrado: ${input.productID}` };
   if (input.repoID) {
-    const repo = db.prepare("SELECT initiative_id FROM initiative_repos WHERE id = ?").get(input.repoID) as
-      | { initiative_id?: string }
+    const repo = db.prepare("SELECT product_id FROM product_repos WHERE id = ?").get(input.repoID) as
+      | { product_id?: string }
       | undefined;
-    if (!repo?.initiative_id) return { ok: false, error: "repositório não encontrado" };
-    if (repo.initiative_id !== input.initiativeID) {
-      return { ok: false, error: "o repositório não pertence a esta iniciativa" };
+    if (!repo?.product_id) return { ok: false, error: "repositório não encontrado" };
+    if (repo.product_id !== input.productID) {
+      return { ok: false, error: "o repositório não pertence a este produto" };
     }
   }
 
@@ -1643,16 +1685,16 @@ export function createWorkItem(db: Db, input: CreateWorkItemInput): WorkItemOk |
   try {
     db.prepare(
       `INSERT INTO work_items
-         (id, initiative_id, repo_id, parent_id, title, body, status, rank, origin, created_at, updated_at, closed_at)
+         (id, product_id, repo_id, parent_id, title, body, status, rank, origin, created_at, updated_at, closed_at)
        VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     ).run(
       id,
-      input.initiativeID,
+      input.productID,
       input.repoID ?? null,
       title,
       input.body?.trim() ?? "",
       status,
-      nextRank(db, input.initiativeID, status),
+      nextRank(db, input.productID, status),
       input.origin ?? "user",
       now,
       now,
@@ -1667,17 +1709,17 @@ export function createWorkItem(db: Db, input: CreateWorkItemInput): WorkItemOk |
 
 export type DepEdgeRow = { itemID: string; blocksID: string; kind: string; reason: string | null };
 
-/** Every dependency edge inside an initiative, with its kind and reason. */
-export function depEdges(db: Db, initiativeID: string): DepEdgeRow[] {
+/** Every dependency edge inside a product, with its kind and reason. */
+export function depEdges(db: Db, productID: string): DepEdgeRow[] {
   return (
     db
       .prepare(
         `SELECT d.item_id AS itemID, d.blocks_id AS blocksID, d.kind AS kind, d.reason AS reason
            FROM work_item_deps d
            JOIN work_items w ON w.id = d.item_id
-          WHERE w.initiative_id = ?`,
+          WHERE w.product_id = ?`,
       )
-      .all(initiativeID) as DepEdgeRow[]
+      .all(productID) as DepEdgeRow[]
   ).map((row) => ({ itemID: row.itemID, blocksID: row.blocksID, kind: row.kind, reason: row.reason }));
 }
 
@@ -1725,7 +1767,7 @@ function dependsOn(db: Db, from: string, target: string): boolean {
   return false;
 }
 
-/** A depends on B. Same initiative only; cycles are rejected; duplicates are no-ops. */
+/** A depends on B. Same product only; cycles are rejected; duplicates are no-ops. */
 export function addWorkItemDep(db: Db, input: WorkItemDepInput): Ok | WorkStoreError {
   if (input.itemID === input.blocksID) {
     return { ok: false, error: "um work item não pode depender de si mesmo" };
@@ -1734,8 +1776,8 @@ export function addWorkItemDep(db: Db, input: WorkItemDepInput): Ok | WorkStoreE
   if (!item) return { ok: false, error: `work item não encontrado: ${input.itemID}` };
   const blocker = getWorkItem(db, input.blocksID);
   if (!blocker) return { ok: false, error: `work item não encontrado: ${input.blocksID}` };
-  if (item.initiative_id !== blocker.initiative_id) {
-    return { ok: false, error: "os itens precisam pertencer à mesma iniciativa" };
+  if (item.product_id !== blocker.product_id) {
+    return { ok: false, error: "os itens precisam pertencer ao mesmo produto" };
   }
 
   const exists = db
@@ -1795,8 +1837,8 @@ export function setWorkItemParent(db: Db, input: SetWorkItemParentInput): WorkIt
     if (parentID === input.id) return { ok: false, error: "um work item não pode ser pai de si mesmo" };
     const parent = getWorkItem(db, parentID);
     if (!parent) return { ok: false, error: `work item não encontrado: ${parentID}` };
-    if (parent.initiative_id !== current.initiative_id) {
-      return { ok: false, error: "os itens precisam pertencer à mesma iniciativa" };
+    if (parent.product_id !== current.product_id) {
+      return { ok: false, error: "os itens precisam pertencer ao mesmo produto" };
     }
     if (parent.parent_id) {
       return { ok: false, error: "profundidade máxima de 1: o pai escolhido já é filho de outro item" };
@@ -1855,32 +1897,32 @@ export function deleteWorkItem(db: Db, id: string): Ok | WorkStoreError {
 }
 
 /**
- * Deletes an initiative and everything it owns: items, dependencies,
+ * Deletes a product and everything it owns: items, dependencies,
  * repositories and the run history. Plans are kept, unlinked. An active run
  * blocks the deletion (cancel it first).
  */
-export function deleteInitiative(db: Db, id: string): Ok | WorkStoreError {
-  const initiative = getInitiative(db, id);
-  if (!initiative) return { ok: false, error: `iniciativa não encontrada: ${id}` };
+export function deleteProduct(db: Db, id: string): Ok | WorkStoreError {
+  const product = getProduct(db, id);
+  if (!product) return { ok: false, error: `produto não encontrado: ${id}` };
   const active = db
-    .prepare("SELECT 1 AS one FROM runs WHERE initiative_id = ? AND status IN ('running', 'interrupted') LIMIT 1")
+    .prepare("SELECT 1 AS one FROM runs WHERE product_id = ? AND status IN ('running', 'interrupted') LIMIT 1")
     .get(id);
-  if (active) return { ok: false, error: "a iniciativa tem um run ativo; cancele a run antes de excluí-la" };
+  if (active) return { ok: false, error: "o produto tem um run ativo; cancele a run antes de excluí-lo" };
 
   try {
     transaction(db, () => {
       db.prepare(
-        "UPDATE plans SET work_item_id = NULL WHERE work_item_id IN (SELECT id FROM work_items WHERE initiative_id = ?)",
+        "UPDATE plans SET work_item_id = NULL WHERE work_item_id IN (SELECT id FROM work_items WHERE product_id = ?)",
       ).run(id);
       db.prepare(
-        "DELETE FROM work_item_deps WHERE item_id IN (SELECT id FROM work_items WHERE initiative_id = ?) OR blocks_id IN (SELECT id FROM work_items WHERE initiative_id = ?)",
+        "DELETE FROM work_item_deps WHERE item_id IN (SELECT id FROM work_items WHERE product_id = ?) OR blocks_id IN (SELECT id FROM work_items WHERE product_id = ?)",
       ).run(id, id);
-      db.prepare("DELETE FROM merge_queue WHERE run_id IN (SELECT id FROM runs WHERE initiative_id = ?)").run(id);
-      db.prepare("DELETE FROM run_items WHERE run_id IN (SELECT id FROM runs WHERE initiative_id = ?)").run(id);
-      db.prepare("DELETE FROM runs WHERE initiative_id = ?").run(id);
-      db.prepare("DELETE FROM work_items WHERE initiative_id = ?").run(id);
-      db.prepare("DELETE FROM initiative_repos WHERE initiative_id = ?").run(id);
-      db.prepare("DELETE FROM initiatives WHERE id = ?").run(id);
+      db.prepare("DELETE FROM merge_queue WHERE run_id IN (SELECT id FROM runs WHERE product_id = ?)").run(id);
+      db.prepare("DELETE FROM run_items WHERE run_id IN (SELECT id FROM runs WHERE product_id = ?)").run(id);
+      db.prepare("DELETE FROM runs WHERE product_id = ?").run(id);
+      db.prepare("DELETE FROM work_items WHERE product_id = ?").run(id);
+      db.prepare("DELETE FROM product_repos WHERE product_id = ?").run(id);
+      db.prepare("DELETE FROM products WHERE id = ?").run(id);
     });
   } catch (error) {
     return { ok: false, error: reason(error) };
@@ -1912,9 +1954,9 @@ export function pendingWorkItemDeps(db: Db, itemID: string): WorkItemRow[] {
   );
 }
 
-/** Every card of an initiative with its blockers, for the planner's overview. */
-export function initiativeMap(db: Db, initiativeID: string): WorkMapEntry[] {
-  return sortWorkItems(listWorkItems(db, initiativeID)).map((item) => ({
+/** Every card of a product with its blockers, for the planner's overview. */
+export function productMap(db: Db, productID: string): WorkMapEntry[] {
+  return sortWorkItems(listWorkItems(db, productID)).map((item) => ({
     id: item.id,
     title: item.title,
     status: item.status,
@@ -1929,7 +1971,7 @@ export function moveWorkItem(db: Db, input: MoveWorkItemInput): WorkItemOk | Wor
   const current = getWorkItem(db, input.id);
   if (!current) return { ok: false, error: `work item não encontrado: ${input.id}` };
 
-  const siblings = listWorkItems(db, current.initiative_id).filter((item) => item.status === current.status);
+  const siblings = listWorkItems(db, current.product_id).filter((item) => item.status === current.status);
   const index = siblings.findIndex((item) => item.id === current.id);
   if (index < 0) return { ok: false, error: "work item não encontrado na lista" };
 
@@ -1963,12 +2005,12 @@ export function setWorkItemRepo(
 ): WorkItemOk | WorkStoreError {
   const item = getWorkItem(db, input.id);
   if (!item) return { ok: false, error: `work item não encontrado: ${input.id}` };
-  const repo = db.prepare("SELECT id, initiative_id FROM initiative_repos WHERE id = ?").get(input.repoID) as
-    | { id?: string; initiative_id?: string }
+  const repo = db.prepare("SELECT id, product_id FROM product_repos WHERE id = ?").get(input.repoID) as
+    | { id?: string; product_id?: string }
     | undefined;
   if (!repo?.id) return { ok: false, error: "repositório não encontrado" };
-  if (repo.initiative_id !== item.initiative_id) {
-    return { ok: false, error: "o repositório não pertence a esta iniciativa" };
+  if (repo.product_id !== item.product_id) {
+    return { ok: false, error: "o repositório não pertence a este produto" };
   }
   try {
     db.prepare("UPDATE work_items SET repo_id = ?, updated_at = ? WHERE id = ?").run(
@@ -1985,32 +2027,32 @@ export function setWorkItemRepo(
 }
 
 export type EnsureRepoResult =
-  | { ok: true; repo: InitiativeRepoRow; created: boolean }
+  | { ok: true; repo: ProductRepoRow; created: boolean }
   | WorkStoreError;
 
-/** Reuses the repository when the initiative already has it, creates otherwise. */
-export function ensureInitiativeRepo(
+/** Reuses the repository when the product already has it, creates otherwise. */
+export function ensureProductRepo(
   db: Db,
-  initiativeID: string,
+  productID: string,
   directory: string,
 ): EnsureRepoResult {
-  const initiative = getInitiative(db, initiativeID);
-  if (!initiative) return { ok: false, error: `iniciativa não encontrada: ${initiativeID}` };
+  const product = getProduct(db, productID);
+  if (!product) return { ok: false, error: `produto não encontrado: ${productID}` };
   const normalized = normalizeWorkspaceDirectory(directory);
   if (!normalized) return { ok: false, error: "o diretório do repositório é obrigatório" };
   if (!isAbsolute(normalized)) {
     return { ok: false, error: `o repositório precisa de um caminho absoluto: ${normalized}` };
   }
 
-  const existing = initiative.repos.find((repo) => normalizeWorkspaceDirectory(repo.directory) === normalized);
+  const existing = product.repos.find((repo) => normalizeWorkspaceDirectory(repo.directory) === normalized);
   if (existing) return { ok: true, repo: existing, created: false };
 
   const owner = repoOwner(db, normalized);
-  if (owner !== undefined && owner !== initiativeID) {
-    return { ok: false, error: `o repositório ${normalized} já pertence a outra iniciativa` };
+  if (owner !== undefined && owner !== productID) {
+    return { ok: false, error: `o repositório ${normalized} já pertence a outro produto` };
   }
 
-  const added = addInitiativeRepo(db, initiativeID, { directory: normalized });
+  const added = addProductRepo(db, productID, { directory: normalized });
   if (!added.ok) return added;
   return { ok: true, repo: added.repo, created: true };
 }
@@ -2038,7 +2080,7 @@ export function placeWorkItem(db: Db, input: PlaceWorkItemInput): WorkItemOk | W
     }
   }
 
-  const siblings = listWorkItems(db, current.initiative_id).filter(
+  const siblings = listWorkItems(db, current.product_id).filter(
     (item) => item.status === input.status && item.id !== current.id,
   );
   const position = Math.max(0, Math.min(Math.trunc(input.position), siblings.length));
@@ -2096,7 +2138,7 @@ export function setWorkItemStatus(db: Db, input: SetWorkItemStatusInput): WorkIt
   const now = nowTimestamp();
   const closedAt = input.status === "done" || input.status === "dropped" ? now : null;
   // Land at the end of the destination section so the position is predictable.
-  const rank = nextRank(db, current.initiative_id, input.status);
+  const rank = nextRank(db, current.product_id, input.status);
   try {
     db.prepare("UPDATE work_items SET status = ?, rank = ?, updated_at = ?, closed_at = ? WHERE id = ?").run(
       input.status,
@@ -2145,20 +2187,20 @@ export function updateWorkItem(db: Db, input: UpdateWorkItemInput): WorkItemOk |
   return { ok: true, item };
 }
 
-export function listWorkItems(db: Db, initiativeID: string): WorkItemRow[] {
+export function listWorkItems(db: Db, productID: string): WorkItemRow[] {
   return db
-    .prepare("SELECT * FROM work_items WHERE initiative_id = ? ORDER BY status ASC, rank ASC, created_at ASC")
-    .all(initiativeID) as WorkItemRow[];
+    .prepare("SELECT * FROM work_items WHERE product_id = ? ORDER BY status ASC, rank ASC, created_at ASC")
+    .all(productID) as WorkItemRow[];
 }
 
-/** Every item, for the global surface; the caller groups by initiative. */
+/** Every item, for the global surface; the caller groups by product. */
 export function listWorkItemsAll(db: Db): WorkItemRow[] {
   return db.prepare("SELECT * FROM work_items ORDER BY created_at ASC, rank ASC").all() as WorkItemRow[];
 }
 
-export type InitiativeResolution = {
-  initiative: Initiative;
-  repo: InitiativeRepoRow;
+export type ProductResolution = {
+  product: Product;
+  repo: ProductRepoRow;
   match: "exact" | "ancestor";
 };
 
@@ -2169,15 +2211,15 @@ export function isInsideWorkspace(directory: string, ancestor: string): boolean 
 }
 
 /**
- * The user initiative a session directory belongs to: an exact repo match,
- * else the deepest ancestor (nested initiatives resolve by specificity), else
- * undefined ("no initiative").
+ * The user product a session directory belongs to: an exact repo match,
+ * else the deepest ancestor (nested products resolve by specificity), else
+ * undefined ("no product").
  */
-export function resolveInitiative(db: Db, directory: string): InitiativeResolution | undefined {
+export function resolveProduct(db: Db, directory: string): ProductResolution | undefined {
   const target = normalizeWorkspaceDirectory(directory);
   if (!target) return undefined;
 
-  const rows = db.prepare("SELECT * FROM initiative_repos").all() as RepoRow[];
+  const rows = db.prepare("SELECT * FROM product_repos").all() as RepoRow[];
   let exact: RepoRow | undefined;
   let ancestor: { row: RepoRow; depth: number } | undefined;
   for (const row of rows) {
@@ -2194,58 +2236,58 @@ export function resolveInitiative(db: Db, directory: string): InitiativeResoluti
 
   const chosen = exact ?? ancestor?.row;
   if (!chosen) return undefined;
-  const initiative = getInitiative(db, chosen.initiative_id);
-  if (!initiative) return undefined;
-  return { initiative, repo: repoFrom(chosen), match: exact ? "exact" : "ancestor" };
+  const product = getProduct(db, chosen.product_id);
+  if (!product) return undefined;
+  return { product, repo: repoFrom(chosen), match: exact ? "exact" : "ancestor" };
 }
 
-/** A readable initiative name for an auto-created container. */
-export function initiativeNameForDirectory(directory: string): string {
+/** A readable product name for an auto-created container. */
+export function productNameForDirectory(directory: string): string {
   return basename(normalizeWorkspaceDirectory(directory)) || "Workspace";
 }
 
-export type EnsureInitiativeResult =
-  | { ok: true; initiative: Initiative; repo: InitiativeRepoRow; created: boolean }
+export type EnsureProductResult =
+  | { ok: true; product: Product; repo: ProductRepoRow; created: boolean }
   | WorkStoreError;
 
 /**
- * The initiative for a session repo, created on first use. A subdirectory of
- * an existing repo reuses that initiative; the creation is idempotent and
+ * The product for a session repo, created on first use. A subdirectory of
+ * an existing repo reuses that product; the creation is idempotent and
  * the UNIQUE(directory) index is the final guard against two writers.
  */
-export function ensureInitiativeForDirectory(db: Db, input: string): EnsureInitiativeResult {
+export function ensureProductForDirectory(db: Db, input: string): EnsureProductResult {
   const directory = normalizeWorkspaceDirectory(input);
   if (!directory) return { ok: false, error: "o diretório do repositório é obrigatório" };
   if (!isAbsolute(directory)) {
     return { ok: false, error: `o repositório precisa de um caminho absoluto: ${directory}` };
   }
 
-  const resolved = resolveInitiative(db, directory);
+  const resolved = resolveProduct(db, directory);
   if (resolved) {
-    return { ok: true, initiative: resolved.initiative, repo: resolved.repo, created: false };
+    return { ok: true, product: resolved.product, repo: resolved.repo, created: false };
   }
 
-  const created = createInitiative(db, {
-    name: initiativeNameForDirectory(directory),
+  const created = createProduct(db, {
+    name: productNameForDirectory(directory),
     repos: [{ directory }],
   });
   if (created.ok) {
-    const repo = created.initiative.repos[0];
+    const repo = created.product.repos[0];
     if (!repo) return { ok: false, error: "repositório não encontrado após a criação" };
-    return { ok: true, initiative: created.initiative, repo, created: true };
+    return { ok: true, product: created.product, repo, created: true };
   }
 
   // Another writer may have won the race between the resolve and the insert.
-  const raced = resolveInitiative(db, directory);
+  const raced = resolveProduct(db, directory);
   if (raced) {
-    return { ok: true, initiative: raced.initiative, repo: raced.repo, created: false };
+    return { ok: true, product: raced.product, repo: raced.repo, created: false };
   }
   return created;
 }
 
 
 /* ------------------------------------------------------------------ */
-/* Initiative runs (F4)                                                   */
+/* Product runs (F4)                                                   */
 /* ------------------------------------------------------------------ */
 
 export type RunStatus = "running" | "done" | "failed" | "cancelled" | "interrupted";
@@ -2254,7 +2296,7 @@ export type MergeStatus = "queued" | "merging" | "merged" | "failed";
 
 export type RunRow = {
   id: string;
-  initiative_id: string;
+  product_id: string;
   base_ref: string;
   /** The repository the run operates on; null on runs older than schema v9. */
   repo: string | null;
@@ -2284,7 +2326,7 @@ export type MergeEntryRow = {
   id: string;
   /** Null on manual executions: the entry exists without a run. */
   run_id: string | null;
-  initiative_id: string | null;
+  product_id: string | null;
   repo: string | null;
   work_item_id: string;
   status: MergeStatus;
@@ -2311,17 +2353,17 @@ export function getRun(db: Db, id: string): RunRow | undefined {
   return db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as RunRow | undefined;
 }
 
-export function listRuns(db: Db, initiativeID: string, limit = 20): RunRow[] {
+export function listRuns(db: Db, productID: string, limit = 20): RunRow[] {
   return db
-    .prepare("SELECT * FROM runs WHERE initiative_id = ? ORDER BY started_at DESC LIMIT ?")
-    .all(initiativeID, limit) as RunRow[];
+    .prepare("SELECT * FROM runs WHERE product_id = ? ORDER BY started_at DESC LIMIT ?")
+    .all(productID, limit) as RunRow[];
 }
 
-/** The run that blocks a new one: running or interrupted, one per initiative. */
-export function activeRun(db: Db, initiativeID: string): RunRow | undefined {
+/** The run that blocks a new one: running or interrupted, one per product. */
+export function activeRun(db: Db, productID: string): RunRow | undefined {
   return db
-    .prepare("SELECT * FROM runs WHERE initiative_id = ? AND status IN ('running', 'interrupted')")
-    .get(initiativeID) as RunRow | undefined;
+    .prepare("SELECT * FROM runs WHERE product_id = ? AND status IN ('running', 'interrupted')")
+    .get(productID) as RunRow | undefined;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2449,7 +2491,7 @@ export function staleExecutions(db: Db, hours = EXECUTION_STALE_HOURS): number {
 }
 
 export type CreateRunInput = {
-  initiativeID: string;
+  productID: string;
   baseRef: string;
   maxParallel?: number | undefined;
   /** Resolved by the preflight from the items' plans; omitted by old callers. */
@@ -2458,26 +2500,26 @@ export type CreateRunInput = {
 
 export function createRun(db: Db, input: CreateRunInput): RunOk | WorkStoreError {
   const baseRef = input.baseRef.trim();
-  if (!baseRef) return { ok: false, error: "base_ref é obrigatório para executar a iniciativa" };
-  const initiative = db.prepare("SELECT max_parallel FROM initiatives WHERE id = ?").get(input.initiativeID) as
+  if (!baseRef) return { ok: false, error: "base_ref é obrigatório para executar o produto" };
+  const product = db.prepare("SELECT max_parallel FROM products WHERE id = ?").get(input.productID) as
     | { max_parallel?: number }
     | undefined;
-  if (!initiative) return { ok: false, error: `iniciativa não encontrado: ${input.initiativeID}` };
-  if (activeRun(db, input.initiativeID)) {
-    return { ok: false, error: "já existe um run ativo neste iniciativa; cancele ou aguarde o término" };
+  if (!product) return { ok: false, error: `produto não encontrado: ${input.productID}` };
+  if (activeRun(db, input.productID)) {
+    return { ok: false, error: "já existe um run ativo neste produto; cancele ou aguarde o término" };
   }
 
   const id = crypto.randomUUID();
   try {
     db.prepare(
-      `INSERT INTO runs (id, initiative_id, base_ref, repo, status, max_parallel, merge_session_id, started_at, finished_at, error)
+      `INSERT INTO runs (id, product_id, base_ref, repo, status, max_parallel, merge_session_id, started_at, finished_at, error)
        VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, NULL, NULL)`,
     ).run(
       id,
-      input.initiativeID,
+      input.productID,
       baseRef,
       input.repo?.trim() || null,
-      clampParallel(input.maxParallel, initiative.max_parallel ?? 2),
+      clampParallel(input.maxParallel, product.max_parallel ?? 2),
       nowTimestamp(),
     );
   } catch (error) {
@@ -2696,11 +2738,11 @@ export type ClaimMergeResult = { ok: true; entry: MergeEntryRow | null } | WorkS
  */
 /**
  * Enqueues a manual execution's merge. There is no run, so the entry carries
- * the initiative and the repository instead; one pending entry per item.
+ * the product and the repository instead; one pending entry per item.
  */
 export function enqueueManualMerge(
   db: Db,
-  input: { initiativeID: string; repo: string; workItemID: string },
+  input: { productID: string; repo: string; workItemID: string },
 ): Ok | WorkStoreError {
   const repo = input.repo.trim();
   if (!repo) return { ok: false, error: "o repositório da entrada é obrigatório" };
@@ -2710,9 +2752,9 @@ export function enqueueManualMerge(
   if (pending) return { ok: true };
   try {
     db.prepare(
-      `INSERT INTO merge_queue (id, run_id, initiative_id, repo, work_item_id, status, enqueued_at, claimed_at, finished_at, error)
+      `INSERT INTO merge_queue (id, run_id, product_id, repo, work_item_id, status, enqueued_at, claimed_at, finished_at, error)
        VALUES (?, NULL, ?, ?, ?, 'queued', ?, NULL, NULL, NULL)`,
-    ).run(crypto.randomUUID(), input.initiativeID, repo, input.workItemID, nowTimestamp());
+    ).run(crypto.randomUUID(), input.productID, repo, input.workItemID, nowTimestamp());
   } catch (error) {
     return { ok: false, error: reason(error) };
   }
@@ -2850,34 +2892,34 @@ export function setPlanTouches(db: Db, planID: string, paths: readonly string[])
   return { ok: true };
 }
 
-export type InitiativeRunSettings = {
+export type ProductRunSettings = {
   baseBranch?: string | null | undefined;
   maxParallel?: number | undefined;
   verifyCommand?: string | null | undefined;
 };
 
-export function setInitiativeRunSettings(
+export function setProductRunSettings(
   db: Db,
-  initiativeID: string,
-  input: InitiativeRunSettings,
-): InitiativeOk | WorkStoreError {
-  const initiative = getInitiative(db, initiativeID);
-  if (!initiative) return { ok: false, error: `iniciativa não encontrado: ${initiativeID}` };
-  const baseBranch = input.baseBranch === undefined ? initiative.base_branch : input.baseBranch?.trim() || null;
+  productID: string,
+  input: ProductRunSettings,
+): ProductOk | WorkStoreError {
+  const product = getProduct(db, productID);
+  if (!product) return { ok: false, error: `produto não encontrado: ${productID}` };
+  const baseBranch = input.baseBranch === undefined ? product.base_branch : input.baseBranch?.trim() || null;
   const maxParallel =
-    input.maxParallel === undefined ? initiative.max_parallel : clampParallel(input.maxParallel, initiative.max_parallel);
+    input.maxParallel === undefined ? product.max_parallel : clampParallel(input.maxParallel, product.max_parallel);
   const verifyCommand =
-    input.verifyCommand === undefined ? initiative.verify_command : input.verifyCommand?.trim() || null;
+    input.verifyCommand === undefined ? product.verify_command : input.verifyCommand?.trim() || null;
   try {
     db.prepare(
-      "UPDATE initiatives SET base_branch = ?, max_parallel = ?, verify_command = ?, updated_at = ? WHERE id = ?",
-    ).run(baseBranch, maxParallel, verifyCommand, nowTimestamp(), initiativeID);
+      "UPDATE products SET base_branch = ?, max_parallel = ?, verify_command = ?, updated_at = ? WHERE id = ?",
+    ).run(baseBranch, maxParallel, verifyCommand, nowTimestamp(), productID);
   } catch (error) {
     return { ok: false, error: reason(error) };
   }
-  const updated = getInitiative(db, initiativeID);
-  if (!updated) return { ok: false, error: "iniciativa não encontrado após atualizar as configurações" };
-  return { ok: true, initiative: updated };
+  const updated = getProduct(db, productID);
+  if (!updated) return { ok: false, error: "produto não encontrado após atualizar as configurações" };
+  return { ok: true, product: updated };
 }
 
 
@@ -2886,16 +2928,16 @@ export type RecomputeImplicitResult =
   | WorkStoreError;
 
 /**
- * Rebuilds the implicit dependencies of a initiative from the current plans'
+ * Rebuilds the implicit dependencies of a product from the current plans'
  * footprints. Only items that can run (ready/doing/blocked) with a plan take
  * part; an unknown footprint conflicts with everything. Explicit edges are
  * never touched and already order the pairs they connect.
  */
-export function recomputeImplicitDeps(db: Db, initiativeID: string): RecomputeImplicitResult {
-  if (!getInitiative(db, initiativeID)) return { ok: false, error: `iniciativa não encontrado: ${initiativeID}` };
+export function recomputeImplicitDeps(db: Db, productID: string): RecomputeImplicitResult {
+  if (!getProduct(db, productID)) return { ok: false, error: `produto não encontrado: ${productID}` };
 
   const entries: FootprintItem[] = [];
-  for (const item of listWorkItems(db, initiativeID)) {
+  for (const item of listWorkItems(db, productID)) {
     if (item.status !== "ready" && item.status !== "doing" && item.status !== "blocked") continue;
     const plan = getPlanByWorkItem(db, item.id);
     if (!plan) continue;
@@ -2913,17 +2955,17 @@ export function recomputeImplicitDeps(db: Db, initiativeID: string): RecomputeIm
         `SELECT d.item_id, d.blocks_id
            FROM work_item_deps d
            JOIN work_items w ON w.id = d.item_id
-          WHERE w.initiative_id = ? AND d.kind <> 'implicit'`,
+          WHERE w.product_id = ? AND d.kind <> 'implicit'`,
       )
-      .all(initiativeID) as { item_id: string; blocks_id: string }[]
+      .all(productID) as { item_id: string; blocks_id: string }[]
   ).map((row) => ({ itemID: row.item_id, blocksID: row.blocks_id }));
 
   const edges = computeImplicitDeps(entries, explicit);
   try {
     transaction(db, () => {
       db.prepare(
-        "DELETE FROM work_item_deps WHERE kind = 'implicit' AND item_id IN (SELECT id FROM work_items WHERE initiative_id = ?)",
-      ).run(initiativeID);
+        "DELETE FROM work_item_deps WHERE kind = 'implicit' AND item_id IN (SELECT id FROM work_items WHERE product_id = ?)",
+      ).run(productID);
       const insert = db.prepare(
         `INSERT OR IGNORE INTO work_item_deps (item_id, blocks_id, kind, reason, created_at)
          VALUES (?, ?, 'implicit', ?, ?)`,

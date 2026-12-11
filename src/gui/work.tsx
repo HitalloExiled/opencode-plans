@@ -1,7 +1,7 @@
 /**
- * Work — the global surface (overlay): the user's work items across initiatives.
+ * Work — the global surface (overlay): the user's work items across products.
  *
- * Work items are global because an initiative spans sessions and workspaces; the
+ * Work items are global because a product spans sessions and workspaces; the
  * session side panel owns plans. The overlay offers Work and Plans (Global ->
  * Work -> Plan and Global -> Plan); a plan is also reached from its item.
  */
@@ -26,7 +26,7 @@ import {
   type Plan,
   type PlanSummary,
   type PreflightView,
-  type Initiative,
+  type Product,
   type ModelRef,
   type RunView,
   type WorkGroup,
@@ -41,7 +41,7 @@ import { isTerminalWorkStatus, pendingDeps } from "../work-graph";
 import { planProgressOf } from "../work-progress";
 import { planWorkItem } from "./plan-item";
 import { openPlanDialog } from "./plan-dialog";
-import { openInitiativeDialog } from "./initiative-dialog";
+import { openProductDialog } from "./product-dialog";
 import { WorkGraph } from "./graph";
 import { openWorkItemDialog } from "./work-item-dialog";
 import { openWorkItemAiDialog } from "./work-item-ai-dialog";
@@ -55,13 +55,13 @@ export type WorkViewMode = "list" | "board" | "graph";
 const [viewMode, setViewMode] = createSignal<WorkViewMode>("list");
 export const workView = viewMode;
 
-/** Itens | Visão geral | Ajustes: the initiative detail, one screen at a time. */
+/** Itens | Visão geral | Ajustes: the product detail, one screen at a time. */
 export type WorkTab = "items" | "overview" | "settings";
 /** Items is the base screen; the header toggles switch to the other two. */
 const WORK_TABS: readonly WorkTab[] = ["overview", "settings"];
 const [workTab, setWorkTab] = createSignal<WorkTab>("items");
 
-/** Opens the detail on a tab; the launcher uses it after creating an initiative. */
+/** Opens the detail on a tab; the launcher uses it after creating a product. */
 export const openWorkTab = (tab: WorkTab): void => {
   setWorkTab(tab);
 };
@@ -125,13 +125,13 @@ const statusTone = (status: WorkItemStatus): ChipTone =>
 
 export function WorkBody(props: {
   target: () => WorkTarget;
-  /** The single initiative this surface works on. */
-  initiativeID: string | undefined;
-  initiatives: Initiative[];
-  onSelectInitiative: (id: string) => void;
-  onInitiativeChanged: (initiative: Initiative) => void;
-  /** The initiative was deleted from the Ajustes tab. */
-  onInitiativeDeleted: (id: string) => void;
+  /** The single product this surface works on. */
+  productID: string | undefined;
+  products: Product[];
+  onSelectProduct: (id: string) => void;
+  onProductChanged: (product: Product) => void;
+  /** The product was deleted from the Ajustes tab. */
+  onProductDeleted: (id: string) => void;
 }) {
   const ctx = usePlugin();
   const t = useT();
@@ -258,21 +258,21 @@ export function WorkBody(props: {
       });
   });
 
-  const selectedInitiative = createMemo(() =>
-    props.initiatives.find((initiative) => initiative.id === props.initiativeID),
+  const selectedProduct = createMemo(() =>
+    props.products.find((product) => product.id === props.productID),
   );
 
   /** Run settings and monitor are per selected project. */
   createEffect(() => {
-    const initiative = selectedInitiative();
+    const product = selectedProduct();
     void reload();
-    if (!initiative) {
+    if (!product) {
       setRun(null);
       return;
     }
     void props.target()
       .server.client.rpc(PlansRpc)
-      .runActive({ initiativeID: initiative.id })
+      .runActive({ productID: product.id })
       .then((value) => setRun(value as RunView | null))
       .catch(() => setRun(null));
   });
@@ -289,43 +289,43 @@ export function WorkBody(props: {
   const blockerText = (blocker: { code: string; args?: readonly string[] }): string =>
     t(`work.run.blocker.${blocker.code}`, ...(blocker.args ?? []));
 
-  const directoryOf = (initiative: Initiative): string =>
-    initiative.repos.find((repo) => repo.primary)?.directory ?? initiative.repos[0]?.directory ?? "";
+  const directoryOf = (product: Product): string =>
+    product.repos.find((repo) => repo.primary)?.directory ?? product.repos[0]?.directory ?? "";
 
   const openSession = (id: string) => {
     openSessionTab(ctx, id, props.target().server.id);
   };
 
-  const loadRun = (initiativeID: string) => {
+  const loadRun = (productID: string) => {
     void props.target()
       .server.client.rpc(PlansRpc)
-      .runActive({ initiativeID })
+      .runActive({ productID })
       .then((value) => setRun(value as RunView | null))
       .catch(() => undefined);
   };
 
   const openPreflight = () => {
-    const initiative = selectedInitiative();
-    if (!initiative) return;
+    const product = selectedProduct();
+    if (!product) return;
     setPreflightBusy(true);
     setRunError(null);
     setPreflight(null);
     void props.target()
       .server.client.rpc(PlansRpc)
-      .runPreflight({ initiativeID: initiative.id, directory: directoryOf(initiative) })
+      .runPreflight({ productID: product.id, directory: directoryOf(product) })
       .then((value) => setPreflight(value as PreflightView))
       .catch((cause: unknown) => setRunError(errorMessage(cause)))
       .finally(() => setPreflightBusy(false));
   };
 
   const startRun = () => {
-    const initiative = selectedInitiative();
-    if (!initiative) return;
+    const product = selectedProduct();
+    if (!product) return;
     setRunBusy(true);
     setRunError(null);
     void props.target()
       .server.client.rpc(PlansRpc)
-      .runStart({ initiativeID: initiative.id, directory: directoryOf(initiative) })
+      .runStart({ productID: product.id, directory: directoryOf(product) })
       .then((result) => {
         if (!result.ok) {
           // A preflight failure keeps its structured blockers: show them in the
@@ -351,8 +351,8 @@ export function WorkBody(props: {
   };
 
   const cancelRun = (runID: string) => {
-    const initiative = selectedInitiative();
-    if (!initiative || runBusy()) return;
+    const product = selectedProduct();
+    if (!product || runBusy()) return;
     setRunBusy(true);
     setRunError(null);
     void props.target()
@@ -363,15 +363,15 @@ export function WorkBody(props: {
           setRunError(result.error ?? t("work.run.cancelError"));
           return;
         }
-        loadRun(initiative.id);
+        loadRun(product.id);
       })
       .catch((cause: unknown) => setRunError(errorMessage(cause)))
       .finally(() => setRunBusy(false));
   };
 
   const resumeRun = (runID: string) => {
-    const initiative = selectedInitiative();
-    if (!initiative || runBusy()) return;
+    const product = selectedProduct();
+    if (!product || runBusy()) return;
     setRunBusy(true);
     setRunError(null);
     void props.target()
@@ -382,7 +382,7 @@ export function WorkBody(props: {
           setRunError(result.error ?? t("work.run.resumeError"));
           return;
         }
-        loadRun(initiative.id);
+        loadRun(product.id);
       })
       .catch((cause: unknown) => setRunError(errorMessage(cause)))
       .finally(() => setRunBusy(false));
@@ -418,20 +418,20 @@ export function WorkBody(props: {
     return map;
   });
 
-  const initiativeGroups = createMemo(() => {
-    const id = props.initiativeID;
-    return id ? groups().filter((group) => group.initiative.id === id) : [];
+  const productGroups = createMemo(() => {
+    const id = props.productID;
+    return id ? groups().filter((group) => group.product.id === id) : [];
   });
 
   const visibleGroups = createMemo(() =>
-    filterWorkGroups(initiativeGroups(), { agentOnly: agentOnly(), showDropped: showDropped() }),
+    filterWorkGroups(productGroups(), { agentOnly: agentOnly(), showDropped: showDropped() }),
   );
   const total = createMemo(() => visibleGroups().reduce((sum, group) => sum + group.items.length, 0));
   const hasAgentItems = createMemo(() =>
-    initiativeGroups().some((group) => group.items.some((item) => item.origin === "agent")),
+    productGroups().some((group) => group.items.some((item) => item.origin === "agent")),
   );
   const hasDropped = createMemo(() =>
-    initiativeGroups().some((group) => group.items.some((item) => item.status === "dropped")),
+    productGroups().some((group) => group.items.some((item) => item.status === "dropped")),
   );
 
   const nav = createScrollNav({
@@ -497,13 +497,13 @@ export function WorkBody(props: {
   };
 
   const empty = () => {
-    if (!props.initiativeID) {
-      return { title: t("work.initiative.selectTitle"), hint: t("work.initiative.selectHint") };
+    if (!props.productID) {
+      return { title: t("work.product.selectTitle"), hint: t("work.product.selectHint") };
     }
     if (agentOnly()) {
       return { title: t("work.empty.agent.title"), hint: t("work.empty.agent.hint") };
     }
-    return { title: t("work.initiative.empty.title"), hint: t("work.initiative.empty.hint") };
+    return { title: t("work.product.empty.title"), hint: t("work.product.empty.hint") };
   };
 
   const openItem = (id: string) => {
@@ -538,7 +538,7 @@ export function WorkBody(props: {
     openWorkItemAiDialog({
       ctx,
       server: props.target().server,
-      initiative: current.initiative,
+      product: current.product,
       map: current.map,
       item: current.item,
       action: "edit",
@@ -610,20 +610,20 @@ export function WorkBody(props: {
   };
 
   const openNewItem = () => {
-    const initiative = selectedInitiative();
-    if (!initiative) return;
+    const product = selectedProduct();
+    if (!product) return;
     openWorkItemDialog({
       ctx,
       server: props.target().server,
-      initiative,
+      product,
       onCreated: () => setReload((n) => n + 1),
     });
   };
 
   const openAiNew = () => {
-    const initiative = selectedInitiative();
-    if (!initiative) return;
-    const group = groups().find((entry) => entry.initiative.id === initiative.id);
+    const product = selectedProduct();
+    if (!product) return;
+    const group = groups().find((entry) => entry.product.id === product.id);
     const map = group?.items.map((item) => ({
       id: item.id,
       title: item.title,
@@ -633,53 +633,53 @@ export function WorkBody(props: {
     openWorkItemAiDialog({
       ctx,
       server: props.target().server,
-      initiative,
+      product,
       map,
       action: "create",
     });
   };
 
-  /** Creation lives in the list too; from the detail it selects the new initiative. */
-  const createInitiative = () => {
-    openInitiativeDialog({
+  /** Creation lives in the list too; from the detail it selects the new product. */
+  const createProduct = () => {
+    openProductDialog({
       ctx,
       server: props.target().server,
-      onCreated: (initiative) => {
-        props.onInitiativeChanged(initiative);
-        props.onSelectInitiative(initiative.id);
+      onCreated: (product) => {
+        props.onProductChanged(product);
+        props.onSelectProduct(product.id);
         // The name is all we have: Settings is where the rest is configured.
         setWorkTab("settings");
       },
     });
   };
 
-  const saveInitiative = (patch: { name?: string; overview?: string | null }) => {
-    const initiative = selectedInitiative();
-    if (!initiative) return Promise.reject(new Error(t("work.initiative.select")));
+  const saveProduct = (patch: { name?: string; overview?: string | null }) => {
+    const product = selectedProduct();
+    if (!product) return Promise.reject(new Error(t("work.product.select")));
     return props.target()
       .server.client.rpc(PlansRpc)
-      .updateInitiative({ id: initiative.id, ...patch })
+      .updateProduct({ id: product.id, ...patch })
       .then((result) => {
-        if (!result.ok || !result.initiative) {
-          throw new Error(result.error ?? t("work.initiative.error"));
+        if (!result.ok || !result.product) {
+          throw new Error(result.error ?? t("work.product.error"));
         }
-        props.onInitiativeChanged(result.initiative);
+        props.onProductChanged(result.product);
       });
   };
 
-  const [initiativeName, setInitiativeName] = createSignal("");
-  const [initiativeOverview, setInitiativeOverview] = createSignal("");
-  const [initiativeSaving, setInitiativeSaving] = createSignal(false);
-  const [initiativeDeleting, setInitiativeDeleting] = createSignal(false);
+  const [productName, setProductName] = createSignal("");
+  const [productOverview, setProductOverview] = createSignal("");
+  const [productSaving, setProductSaving] = createSignal(false);
+  const [productDeleting, setProductDeleting] = createSignal(false);
 
-  // The Ajustes drafts follow the selected initiative; a save rewrites them.
+  // The Ajustes drafts follow the selected product; a save rewrites them.
   createEffect(() => {
-    const initiative = selectedInitiative();
-    setInitiativeName(initiative?.name ?? "");
-    setInitiativeOverview(initiative?.overview ?? "");
-    setBaseInput(initiative?.baseBranch ?? "main");
-    setParallelInput(String(initiative?.maxParallel ?? 2));
-    setVerifyInput(initiative?.verifyCommand ?? "");
+    const product = selectedProduct();
+    setProductName(product?.name ?? "");
+    setProductOverview(product?.overview ?? "");
+    setBaseInput(product?.baseBranch ?? "main");
+    setParallelInput(String(product?.maxParallel ?? 2));
+    setVerifyInput(product?.verifyCommand ?? "");
   });
 
   /** The pinned model (global); null means "last used model". */
@@ -700,30 +700,30 @@ export function WorkBody(props: {
     return models.find((m) => m.id === model.id)?.name ?? model.id;
   });
 
-  /** One save for the whole tab: initiative fields, then the run settings. */
-  const saveInitiativeSettings = () => {
-    if (initiativeSaving()) return;
-    const name = initiativeName().trim();
-    const initiative = selectedInitiative();
-    if (!initiative || !name) return;
-    setInitiativeSaving(true);
+  /** One save for the whole tab: product fields, then the run settings. */
+  const saveProductSettings = () => {
+    if (productSaving()) return;
+    const name = productName().trim();
+    const product = selectedProduct();
+    if (!product || !name) return;
+    setProductSaving(true);
     setActionError(null);
-    void saveInitiative({
+    void saveProduct({
       name,
-      overview: initiativeOverview().trim() || null,
+      overview: productOverview().trim() || null,
     })
       .then(() =>
         props.target()
           .server.client.rpc(PlansRpc)
           .runSettings({
-            initiativeID: initiative.id,
+            productID: product.id,
             baseBranch: baseInput().trim() || null,
             maxParallel: Number(parallelInput()) || 2,
             verifyCommand: verifyInput().trim() || null,
           })
           .then((result) => {
             if (!result.ok) throw new Error(result.error ?? t("work.run.settingsError"));
-            if (result.initiative) props.onInitiativeChanged(result.initiative);
+            if (result.product) props.onProductChanged(result.product);
           })
           .then(() =>
             props.target()
@@ -736,44 +736,44 @@ export function WorkBody(props: {
           ),
       )
       .catch((cause: unknown) => setActionError(errorMessage(cause)))
-      .finally(() => setInitiativeSaving(false));
+      .finally(() => setProductSaving(false));
   };
 
-  const deleteInitiative = () => {
-    const initiative = selectedInitiative();
-    if (!initiative || initiativeDeleting()) return;
-    const items = groups().find((group) => group.initiative.id === initiative.id)?.items.length ?? 0;
+  const deleteProduct = () => {
+    const product = selectedProduct();
+    if (!product || productDeleting()) return;
+    const items = groups().find((group) => group.product.id === product.id)?.items.length ?? 0;
     void ctx.dialogs
       .confirm({
-        title: t("work.initiative.deleteTitle"),
-        description: t("work.initiative.deleteMessage", initiative.name, items),
-        confirm: t("work.initiative.deleteConfirm"),
+        title: t("work.product.deleteTitle"),
+        description: t("work.product.deleteMessage", product.name, items),
+        confirm: t("work.product.deleteConfirm"),
         cancel: t("cancel"),
         danger: true,
       })
       .then((confirmed) => {
         if (!confirmed) return;
-        setInitiativeDeleting(true);
+        setProductDeleting(true);
         return props.target()
           .server.client.rpc(PlansRpc)
-          .deleteInitiative({ id: initiative.id })
+          .deleteProduct({ id: product.id })
           .then((result) => {
             if (!result.ok) {
-              setActionError(result.error ?? t("work.initiative.deleteError"));
+              setActionError(result.error ?? t("work.product.deleteError"));
               return;
             }
-            ctx.toast.show({ title: t("work.initiative.deleted"), variant: "success" });
-            props.onInitiativeDeleted(initiative.id);
+            ctx.toast.show({ title: t("work.product.deleted"), variant: "success" });
+            props.onProductDeleted(product.id);
           })
           .catch((cause: unknown) => setActionError(errorMessage(cause)))
-          .finally(() => setInitiativeDeleting(false));
+          .finally(() => setProductDeleting(false));
       });
   };
 
   const depCandidates = createMemo(() => {
     const current = detail();
     if (!current) return [];
-    const group = groups().find((entry) => entry.initiative.id === current.item.initiativeID);
+    const group = groups().find((entry) => entry.product.id === current.item.productID);
     if (!group) return [];
     const existing = new Set(current.blockedBy.map((item) => item.id));
     return group.items.filter((item) => item.id !== current.item.id && !existing.has(item.id));
@@ -925,7 +925,7 @@ export function WorkBody(props: {
   const parentCandidates = createMemo(() => {
     const current = detail();
     if (!current || current.children.length > 0) return [];
-    const group = groups().find((entry) => entry.initiative.id === current.item.initiativeID);
+    const group = groups().find((entry) => entry.product.id === current.item.productID);
     if (!group) return [];
     return group.items.filter(
       (item) => item.id !== current.item.id && item.parentID === undefined && item.id !== current.parent?.id,
@@ -990,20 +990,20 @@ export function WorkBody(props: {
       <style>{SHARED_CSS + WORK_CSS}</style>
       <div class="work">
         <Show when={!selectedID()}>
-          <div class="work-initiative-head">
-            <Show when={props.initiatives.length > 0}>
+          <div class="work-product-head">
+            <Show when={props.products.length > 0}>
               <ctx.ui.Menu
                 trigger="button"
                 icon="workspace"
-                label={selectedInitiative()?.name ?? t("work.initiative.select")}
-                items={props.initiatives.map((initiative) => ({
-                  label: initiative.name,
-                  onSelect: () => props.onSelectInitiative(initiative.id),
+                label={selectedProduct()?.name ?? t("work.product.select")}
+                items={props.products.map((product) => ({
+                  label: product.name,
+                  onSelect: () => props.onSelectProduct(product.id),
                 }))}
               />
             </Show>
-            <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={createInitiative}>
-              {t("work.initiative.new")}
+            <ctx.ui.Button size="small" variant="ghost" icon="plus" onClick={createProduct}>
+              {t("work.product.new")}
             </ctx.ui.Button>
             <div class="work-bar-gap" />
             <div class="work-tabs" role="tablist" aria-label={t("work.tab.label")}>
@@ -1075,7 +1075,7 @@ export function WorkBody(props: {
 
           <Show when={workTab() === "items"}>
             <div class="work-toolbar">
-              <Show when={selectedInitiative()}>
+              <Show when={selectedProduct()}>
                 <ctx.ui.Button
                   size="small"
                   variant="neutral"
@@ -1108,7 +1108,7 @@ export function WorkBody(props: {
                 size="small"
                 variant="neutral"
                 icon="plus"
-                disabled={!selectedInitiative()}
+                disabled={!selectedProduct()}
                 onClick={openNewItem}
               >
                 {t("work.newItem")}
@@ -1117,7 +1117,7 @@ export function WorkBody(props: {
                 size="small"
                 variant="neutral"
                 icon="models"
-                disabled={!selectedInitiative()}
+                disabled={!selectedProduct()}
                 onClick={openAiNew}
               >
                 {t("work.ai.create.button")}
@@ -1125,7 +1125,7 @@ export function WorkBody(props: {
             </div>
           </Show>
 
-          <Show when={workTab() === "items" && selectedInitiative()}>
+          <Show when={workTab() === "items" && selectedProduct()}>
             <Show when={runError()}>
               <ErrorBanner message={runError()!} />
             </Show>
@@ -1293,10 +1293,10 @@ export function WorkBody(props: {
                 >
                   <For each={visibleGroups()}>
                     {(group) => (
-                      <div class="work-initiative">
-                        <h3 class="work-initiative-name">
-                          {group.initiative.name}
-                          <span class="work-initiative-count">{group.items.length}</span>
+                      <div class="work-product">
+                        <h3 class="work-product-name">
+                          {group.product.name}
+                          <span class="work-product-count">{group.items.length}</span>
                         </h3>
                         <For each={sectionsFor(group)}>
                           {(section) => (
@@ -1537,7 +1537,7 @@ export function WorkBody(props: {
               <Show when={viewMode() === "graph"}>
                 <WorkGraph
                   server={props.target().server}
-                  initiativeID={selectedInitiative()?.id}
+                  productID={selectedProduct()?.id}
                   revision={reload()}
                   onOpen={openItem}
                   onAction={cardAction}
@@ -1550,19 +1550,19 @@ export function WorkBody(props: {
 
           <Show when={workTab() === "overview"}>
             <Show
-              when={selectedInitiative()}
+              when={selectedProduct()}
               fallback={
                 <EmptyState
                   icon="workspace"
-                  title={t("work.initiative.selectTitle")}
-                  hint={t("work.initiative.selectHint")}
+                  title={t("work.product.selectTitle")}
+                  hint={t("work.product.selectHint")}
                 />
               }
             >
-              {(initiative) => (
+              {(product) => (
                 <div class="work-overview">
                   <Show
-                    when={initiative().overview}
+                    when={product().overview}
                     fallback={
                       <EmptyState
                         icon="workspace"
@@ -1572,7 +1572,7 @@ export function WorkBody(props: {
                     }
                   >
                     <div class="work-overview-body os-scroll">
-                      <ctx.ui.Markdown text={initiative().overview!} class="work-overview-markdown" />
+                      <ctx.ui.Markdown text={product().overview!} class="work-overview-markdown" />
                     </div>
                   </Show>
                   <span class="work-overview-hint">{t("work.overview.hint")}</span>
@@ -1583,46 +1583,46 @@ export function WorkBody(props: {
 
           <Show when={workTab() === "settings"}>
             <Show
-              when={selectedInitiative()}
+              when={selectedProduct()}
               fallback={
                 <EmptyState
                   icon="workspace"
-                  title={t("work.initiative.selectTitle")}
-                  hint={t("work.initiative.selectHint")}
+                  title={t("work.product.selectTitle")}
+                  hint={t("work.product.selectHint")}
                 />
               }
             >
-              {(initiative) => (
-                <div class="work-initiative-settings">
+              {(product) => (
+                <div class="work-product-settings">
                   <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.initiative.name")}</span>
+                    <span class="work-run-field-label">{t("work.product.name")}</span>
                     <ctx.ui.TextInput
-                      value={initiativeName()}
-                      onInput={(value) => setInitiativeName(value)}
-                      label={t("work.initiative.name")}
+                      value={productName()}
+                      onInput={(value) => setProductName(value)}
+                      label={t("work.product.name")}
                     />
                   </div>
                   <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.initiative.overview")}</span>
+                    <span class="work-run-field-label">{t("work.product.overview")}</span>
                     <textarea
-                      class="work-initiative-textarea"
-                      value={initiativeOverview()}
-                      aria-label={t("work.initiative.overview")}
-                      onInput={(event) => setInitiativeOverview(event.currentTarget.value)}
+                      class="work-product-textarea"
+                      value={productOverview()}
+                      aria-label={t("work.product.overview")}
+                      onInput={(event) => setProductOverview(event.currentTarget.value)}
                     />
-                    <span class="work-run-hint">{t("work.initiative.overviewHintTab")}</span>
+                    <span class="work-run-hint">{t("work.product.overviewHintTab")}</span>
                   </div>
                   <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.initiative.repos")}</span>
-                    <div class="work-initiative-repos">
-                      <For each={initiative().repos}>
+                    <span class="work-run-field-label">{t("work.product.repos")}</span>
+                    <div class="work-product-repos">
+                      <For each={product().repos}>
                         {(repo) => <span class="work-dep-label">{repo.label ?? repo.directory}</span>}
                       </For>
-                      <Show when={initiative().repos.length === 0}>
-                        <span class="work-deps-empty">{t("work.initiative.reposEmpty")}</span>
+                      <Show when={product().repos.length === 0}>
+                        <span class="work-deps-empty">{t("work.product.reposEmpty")}</span>
                       </Show>
                     </div>
-                    <span class="work-run-hint">{t("work.initiative.reposHint")}</span>
+                    <span class="work-run-hint">{t("work.product.reposHint")}</span>
                   </div>
                   <div class="work-run-field">
                     <span class="work-run-field-label">{t("work.settings.run")}</span>
@@ -1670,10 +1670,10 @@ export function WorkBody(props: {
                     <ctx.ui.Button
                       size="small"
                       variant="contrast"
-                      busy={initiativeSaving()}
-                      onClick={saveInitiativeSettings}
+                      busy={productSaving()}
+                      onClick={saveProductSettings}
                     >
-                      {t("work.initiative.save")}
+                      {t("work.product.save")}
                     </ctx.ui.Button>
                   </div>
                   <div class="work-danger">
@@ -1681,10 +1681,10 @@ export function WorkBody(props: {
                       size="small"
                       variant="ghost"
                       icon="trash"
-                      busy={initiativeDeleting()}
-                      onClick={deleteInitiative}
+                      busy={productDeleting()}
+                      onClick={deleteProduct}
                     >
-                      {t("work.initiative.delete")}
+                      {t("work.product.delete")}
                     </ctx.ui.Button>
                   </div>
                 </div>
@@ -1803,7 +1803,7 @@ export function WorkBody(props: {
                     <StatusChip label={t("work.agent")} tone="info" />
                   </Show>
                   <span>
-                    {t("work.detail.initiative")}: {current().initiative.name}
+                    {t("work.detail.product")}: {current().product.name}
                   </span>
                   <ctx.ui.Menu
                     trigger="button"
