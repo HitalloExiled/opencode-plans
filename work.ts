@@ -13,15 +13,15 @@ import { z } from "zod";
 import {
   addWorkItemDep,
   createWorkItem,
-  ensureInitiativeForDirectory,
+  ensureProductForDirectory,
   getPlanByWorkItem,
-  getInitiative,
+  getProduct,
   getWorkItem,
   listWorkItems,
   moveWorkItem,
   removeWorkItemDep,
   requireStore,
-  resolveInitiative,
+  resolveProduct,
   setWorkItemParent,
   setWorkItemStatus,
   updateWorkItem,
@@ -59,7 +59,7 @@ const listInput = z.object({
     .default("all")
     .describe("Status filter; hides dropped by default."),
   limit: z.number().int().min(1).max(100).optional().describe("Max items (default 50)."),
-  initiativeID: z.string().min(1).optional().describe("Defaults to the workspace initiative."),
+  productID: z.string().min(1).optional().describe("Defaults to the workspace product."),
 });
 
 // Same shape as plans.get: a bare id is accepted, the schema stays an object.
@@ -73,29 +73,29 @@ const getInput = z.preprocess(
 export function listWorkTool(ctx: Ctx) {
   return {
     name: "list",
-    description: "List work items of an initiative: id, title, status, deps and plan.",
+    description: "List work items of a product: id, title, status, deps and plan.",
     input: listInput,
     async execute(input: z.infer<typeof listInput>): Promise<ToolResult> {
       try {
         const store = await requireStore();
-        const explicit = input.initiativeID ? getInitiative(store.db, input.initiativeID) : undefined;
-        if (input.initiativeID && !explicit) {
-          return fail(`iniciativa não encontrada: ${input.initiativeID}`);
+        const explicit = input.productID ? getProduct(store.db, input.productID) : undefined;
+        if (input.productID && !explicit) {
+          return fail(`produto não encontrado: ${input.productID}`);
         }
         const resolved = explicit
-          ? { initiative: explicit, repo: undefined }
-          : resolveInitiative(store.db, workspaceDirectory(ctx));
+          ? { product: explicit, repo: undefined }
+          : resolveProduct(store.db, workspaceDirectory(ctx));
         if (!resolved) {
           return {
             content:
-              "Nenhum projeto de trabalho para este workspace. Crie a primeira necessidade com work.save; o projeto nasce no primeiro item.",
+              "Nenhum projeto de trabalho para este workspace. Crie o primeiro necessidade com work.save; o projeto nasce no primeiro item.",
             metadata: { count: 0 },
           };
         }
 
         const status = input.status ?? "all";
         const limit = input.limit ?? 50;
-        const items = listWorkItems(store.db, resolved.initiative.id)
+        const items = listWorkItems(store.db, resolved.product.id)
           .filter((item) => (status === "all" ? item.status !== "dropped" : item.status === status))
           .slice(0, limit);
 
@@ -112,12 +112,12 @@ export function listWorkTool(ctx: Ctx) {
 
         return {
           content: renderWorkItemList({
-            initiativeName: resolved.initiative.name,
+            productName: resolved.product.name,
             status,
             items,
             extras,
           }),
-          metadata: { count: items.length, initiativeID: resolved.initiative.id, itemIDs: items.map((item) => item.id) },
+          metadata: { count: items.length, productID: resolved.product.id, itemIDs: items.map((item) => item.id) },
         };
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));
@@ -136,8 +136,8 @@ export function getWorkTool(ctx: Ctx) {
         const store = await requireStore();
         const item = getWorkItem(store.db, input.id);
         if (!item) return fail(`work item não encontrado: ${input.id}`);
-        const initiative = getInitiative(store.db, item.initiative_id);
-        if (!initiative) return fail(`iniciativa não encontrada: ${item.initiative_id}`);
+        const product = getProduct(store.db, item.product_id);
+        if (!product) return fail(`produto não encontrado: ${item.product_id}`);
         const deps = workItemDeps(store.db, item.id);
         const parent = item.parent_id ? getWorkItem(store.db, item.parent_id) : undefined;
         const plan = getPlanByWorkItem(store.db, item.id);
@@ -145,7 +145,7 @@ export function getWorkTool(ctx: Ctx) {
         return {
           content: renderWorkItemDetail({
             item,
-            initiativeName: initiative.name,
+            productName: product.name,
             blockedBy: deps.blockedBy,
             blocks: deps.blocks,
             parent,
@@ -154,7 +154,7 @@ export function getWorkTool(ctx: Ctx) {
           }),
           metadata: {
             itemID: item.id,
-            initiativeID: initiative.id,
+            productID: product.id,
             status: item.status as WorkItemStatus,
             planID: plan?.id ?? null,
           },
@@ -175,7 +175,7 @@ const budgets = new Map<string, BudgetEntry>();
 const needBody = z.string().max(8000).optional().describe("Need body (data).");
 
 const saveInput = z.object({
-  initiativeID: z.string().min(1).optional().describe("Defaults to the workspace initiative."),
+  productID: z.string().min(1).optional().describe("Defaults to the workspace product."),
   items: z
     .array(
       z.object({
@@ -202,7 +202,7 @@ const updateInput = z.object({
 export function saveWorkTool(ctx: Ctx) {
   return {
     name: "save",
-    description: "Create up to 3 needs in an initiative; dedupes by title and parent.",
+    description: "Create up to 3 needs in a product; dedupes by title and parent.",
     input: saveInput,
     async execute(input: z.infer<typeof saveInput>, toolCtx: ToolContext): Promise<ToolResult> {
       try {
@@ -216,24 +216,24 @@ export function saveWorkTool(ctx: Ctx) {
           );
         }
 
-        // An explicit initiative skips the workspace resolution: the agent is
-        // filing needs for an initiative no directory owns.
-        const explicit = input.initiativeID ? getInitiative(store.db, input.initiativeID) : undefined;
-        if (input.initiativeID && !explicit) {
-          return fail(`iniciativa não encontrada: ${input.initiativeID}`);
+        // An explicit product skips the workspace resolution: the agent is
+        // filing needs for a product no directory owns.
+        const explicit = input.productID ? getProduct(store.db, input.productID) : undefined;
+        if (input.productID && !explicit) {
+          return fail(`produto não encontrado: ${input.productID}`);
         }
-        let initiativeID: string;
-        let initiativeName: string;
+        let productID: string;
+        let productName: string;
         let targetRepoID: string | undefined;
         if (explicit) {
-          initiativeID = explicit.id;
-          initiativeName = explicit.name;
+          productID = explicit.id;
+          productName = explicit.name;
           targetRepoID = (explicit.repos.find((repo) => repo.primary) ?? explicit.repos[0])?.id;
         } else {
-          const ensured = ensureInitiativeForDirectory(store.db, workspaceDirectory(ctx));
+          const ensured = ensureProductForDirectory(store.db, workspaceDirectory(ctx));
           if (!ensured.ok) return fail(ensured.error);
-          initiativeID = ensured.initiative.id;
-          initiativeName = ensured.initiative.name;
+          productID = ensured.product.id;
+          productName = ensured.product.name;
           targetRepoID = ensured.repo.id;
         }
 
@@ -243,15 +243,15 @@ export function saveWorkTool(ctx: Ctx) {
           if (parentID) {
             const parent = getWorkItem(store.db, parentID);
             if (!parent) return fail(`work item não encontrado: ${parentID}`);
-            if (parent.initiative_id !== initiativeID) {
-              return fail("os itens precisam pertencer à mesma iniciativa");
+            if (parent.product_id !== productID) {
+              return fail("os itens precisam pertencer ao mesmo produto");
             }
             if (parent.parent_id) {
               return fail("profundidade máxima de 1: o pai escolhido já é filho de outro item");
             }
           }
 
-          const duplicate = findDuplicateItem(listWorkItems(store.db, initiativeID), {
+          const duplicate = findDuplicateItem(listWorkItems(store.db, productID), {
             title: entry.title,
             parentID,
           });
@@ -266,7 +266,7 @@ export function saveWorkTool(ctx: Ctx) {
           }
 
           const created = createWorkItem(store.db, {
-            initiativeID,
+            productID,
             repoID: targetRepoID,
             title: entry.title,
             body: entry.body,
@@ -290,7 +290,7 @@ export function saveWorkTool(ctx: Ctx) {
         const createdCount = results.filter((item) => !item.existing).length;
         return {
           content: [
-            `Work items (iniciativa "${initiativeName}"): ${createdCount} criados, ${results.length - createdCount} existentes`,
+            `Work items (produto "${productName}"): ${createdCount} criados, ${results.length - createdCount} existentes`,
             ...results.map(
               (item) =>
                 `- ${item.existing ? "existente" : "criado"}: ${item.title} (id=${item.id}, status=${item.status})`,
@@ -299,7 +299,7 @@ export function saveWorkTool(ctx: Ctx) {
             "Use work.update para mudar status, ordem, pai ou dependências.",
           ].join("\n"),
           metadata: {
-            initiativeID,
+            productID,
             created: createdCount,
             existing: results.length - createdCount,
             itemIDs: results.map((item) => item.id),

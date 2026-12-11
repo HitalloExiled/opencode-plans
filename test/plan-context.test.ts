@@ -5,7 +5,7 @@ import type { Translate } from "../src/gui/execute";
 const KEYS: Record<string, string> = {
   "work.plan.context.title": "## Context",
   "work.plan.context.repo": "Repository: {0}",
-  "work.plan.context.initiative": "Initiative: {0}",
+  "work.plan.context.product": "Product: {0}",
   "work.plan.context.overview": "Overview:",
   "work.plan.context.map": "Work map ({0} cards):",
   "work.plan.context.read": "Read the repository before planning.",
@@ -20,7 +20,7 @@ const t: Translate = (key, ...args) => {
   return out;
 };
 
-const initiative = { name: "Todo List", overview: "# What\n\nA todo app." };
+const product = { name: "Todo List", overview: "# What\n\nA todo app." };
 const map = [
   { id: "a", title: "Base", status: "done" as const, blockedBy: [] },
   {
@@ -32,11 +32,11 @@ const map = [
 ];
 
 describe("planContext", () => {
-  test("brings the repository, the initiative, the overview and the map", () => {
-    const out = planContext({ repo: "/work/app", initiative, map }, t);
+  test("brings the repository, the product, the overview and the map", () => {
+    const out = planContext({ repo: "/work/app", product, map }, t);
     expect(out).toContain("## Context");
     expect(out).toContain("Repository: /work/app");
-    expect(out).toContain("Initiative: Todo List");
+    expect(out).toContain("Product: Todo List");
     expect(out).toContain("Overview:\n\n# What");
     expect(out).toContain("Work map (2 cards):");
     expect(out).toContain("- [ready] Search — blocked by Base (done)");
@@ -45,8 +45,8 @@ describe("planContext", () => {
   });
 
   test("skips the empty sections instead of printing placeholders", () => {
-    const out = planContext({ initiative: { name: "Empty" }, map: [] }, t);
-    expect(out).toContain("Initiative: Empty");
+    const out = planContext({ product: { name: "Empty" }, map: [] }, t);
+    expect(out).toContain("Product: Empty");
     expect(out).not.toContain("Repository:");
     expect(out).not.toContain("Overview:");
     expect(out).not.toContain("Work map");
@@ -60,7 +60,7 @@ describe("planContext", () => {
       status: "backlog",
       blockedBy: [],
     }));
-    const out = planContext({ repo: "/work/app", initiative: { name: "Big", overview: long }, map: many }, t);
+    const out = planContext({ repo: "/work/app", product: { name: "Big", overview: long }, map: many }, t);
     expect(out.includes("x".repeat(6001))).toBe(false);
     expect(out).toContain("…");
     expect(out).toContain("Work map (45 cards):");

@@ -1,5 +1,5 @@
 /**
- * US-01 — a work item belongs to an initiative that groups N repositories.
+ * US-01 — a work item belongs to a product that groups N repositories.
  *
  * There is no resolution, tools, RPC or UI in this slice: only the schema v3,
  * the containment invariants and the store API they are built on.
@@ -10,22 +10,22 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
-  addInitiativeRepo,
-  createInitiative,
+  addProductRepo,
+  createProduct,
   createWorkItem,
-  ensureInitiativeRepo,
-  getInitiative,
+  ensureProductRepo,
+  getProduct,
   getWorkItem,
   initSchema,
-  listInitiatives,
+  listProducts,
   listWorkItems,
   listWorkItemsAll,
-  removeInitiativeRepo,
-  updateInitiative,
+  removeProductRepo,
+  updateProduct,
   setWorkItemRepo,
   SCHEMA_VERSION,
   schemaVersion,
-  setInitiativePrimary,
+  setProductPrimary,
   updateWorkItem,
   type Db,
 } from "../src/store";
@@ -37,12 +37,12 @@ const open = (): Db => {
 };
 
 function project(db: Db, name = "OpenCode Tools", repos = ["/work/app", "/work/plugins"]) {
-  const result = createInitiative(db, {
+  const result = createProduct(db, {
     name,
     repos: repos.map((directory) => ({ directory })),
   });
   if (!result.ok) throw new Error(result.error);
-  return result.initiative;
+  return result.product;
 }
 
 describe("schema migrations", () => {
@@ -59,8 +59,8 @@ describe("schema migrations", () => {
     // Simulate the v2 file: the work-item tables do not exist yet.
     db.prepare("DROP TABLE work_item_deps").run();
     db.prepare("DROP TABLE work_items").run();
-    db.prepare("DROP TABLE initiative_repos").run();
-    db.prepare("DROP TABLE initiatives").run();
+    db.prepare("DROP TABLE product_repos").run();
+    db.prepare("DROP TABLE products").run();
     db.prepare("PRAGMA user_version = 2").run();
     expect(schemaVersion(db)).toBe(2);
 
@@ -69,7 +69,7 @@ describe("schema migrations", () => {
     expect((db.prepare("SELECT title FROM plans WHERE id = 'plan-1'").get() as { title: string }).title).toBe(
       "v2 plan",
     );
-    expect(listInitiatives(db)).toEqual([]);
+    expect(listProducts(db)).toEqual([]);
 
     // Re-running the migration is a no-op.
     initSchema(db);
@@ -94,15 +94,15 @@ describe("v7 migration repair", () => {
       )`,
     ).run();
     db.prepare(
-      `CREATE TABLE initiatives (
+      `CREATE TABLE products (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, base_branch TEXT,
         max_parallel INTEGER NOT NULL DEFAULT 2, verify_command TEXT,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
       )`,
     ).run();
     db.prepare(
-      `CREATE TABLE initiative_repos (
-        id TEXT PRIMARY KEY, initiative_id TEXT NOT NULL, directory TEXT NOT NULL UNIQUE,
+      `CREATE TABLE product_repos (
+        id TEXT PRIMARY KEY, product_id TEXT NOT NULL, directory TEXT NOT NULL UNIQUE,
         label TEXT NOT NULL, is_primary INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       )`,
@@ -116,8 +116,8 @@ describe("v7 migration repair", () => {
     initSchema(db);
 
     expect(schemaVersion(db)).toBe(SCHEMA_VERSION);
-    expect(getInitiative(db, "old")?.name).toBe("Keep");
-    expect(getInitiative(db, "old")?.repos.map((repo) => repo.directory)).toEqual(["/work/app"]);
+    expect(getProduct(db, "old")?.name).toBe("Keep");
+    expect(getProduct(db, "old")?.repos.map((repo) => repo.directory)).toEqual(["/work/app"]);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get()).toBeUndefined();
   });
 });
@@ -126,13 +126,13 @@ describe("v8 migration", () => {
   test("adds the description column to a v7 database", () => {
     const db = new DatabaseSync(":memory:") as Db;
     db.prepare(
-      `CREATE TABLE initiatives (
+      `CREATE TABLE products (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, base_branch TEXT,
         max_parallel INTEGER NOT NULL DEFAULT 2, verify_command TEXT,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
       )`,
     ).run();
-    db.prepare("INSERT INTO initiatives (id, name, created_at, updated_at) VALUES ('i1', 'Old', 'a', 'a')").run();
+    db.prepare("INSERT INTO products (id, name, created_at, updated_at) VALUES ('i1', 'Old', 'a', 'a')").run();
     db.prepare("PRAGMA user_version = 7").run();
 
     initSchema(db);
@@ -153,16 +153,16 @@ describe("projects", () => {
 
   test("can start empty, with only a name", () => {
     const db = open();
-    const created = createInitiative(db, { name: "Empty" });
+    const created = createProduct(db, { name: "Empty" });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
-    expect(created.initiative.repos).toEqual([]);
-    expect(createInitiative(db, { name: "Plain" }).ok).toBe(true);
+    expect(created.product.repos).toEqual([]);
+    expect(createProduct(db, { name: "Plain" }).ok).toBe(true);
   });
 
   test("requires an absolute repository path", () => {
     const db = open();
-    expect(createInitiative(db, { name: "Relative", repos: [{ directory: "work/app" }] })).toEqual({
+    expect(createProduct(db, { name: "Relative", repos: [{ directory: "work/app" }] })).toEqual({
       ok: false,
       error: "o repositório precisa de um caminho absoluto: work/app",
     });
@@ -170,45 +170,45 @@ describe("projects", () => {
 
   test("rejects a repeated directory, with or without a trailing slash", () => {
     const db = open();
-    expect(createInitiative(db, { name: "Dup", repos: [{ directory: "/a" }, { directory: "/a/" }] }).ok).toBe(false);
+    expect(createProduct(db, { name: "Dup", repos: [{ directory: "/a" }, { directory: "/a/" }] }).ok).toBe(false);
   });
 
   test("a directory belongs to a single project", () => {
     const db = open();
     project(db);
-    const second = createInitiative(db, { name: "Other", repos: [{ directory: "/work/app/" }] });
-    expect(second).toEqual({ ok: false, error: "o repositório /work/app já pertence a outra iniciativa" });
+    const second = createProduct(db, { name: "Other", repos: [{ directory: "/work/app/" }] });
+    expect(second).toEqual({ ok: false, error: "o repositório /work/app já pertence a outro produto" });
   });
 
   test("adds a repository at the end, not primary", () => {
     const db = open();
     const app = project(db);
-    const added = addInitiativeRepo(db, app.id, { directory: "/work/docs/" });
+    const added = addProductRepo(db, app.id, { directory: "/work/docs/" });
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     expect(added.repo.directory).toBe("/work/docs");
     expect(added.repo.primary).toBe(false);
     expect(added.repo.position).toBe(2);
-    expect(getInitiative(db, app.id)!.repos).toHaveLength(3);
+    expect(getProduct(db, app.id)!.repos).toHaveLength(3);
   });
 
   test("switches the primary", () => {
     const db = open();
     const app = project(db);
     const second = app.repos[1]!;
-    expect(setInitiativePrimary(db, app.id, second.id).ok).toBe(true);
-    expect(getInitiative(db, app.id)!.repos.map((repo) => repo.primary)).toEqual([false, true]);
-    expect(setInitiativePrimary(db, app.id, "missing").ok).toBe(false);
+    expect(setProductPrimary(db, app.id, second.id).ok).toBe(true);
+    expect(getProduct(db, app.id)!.repos.map((repo) => repo.primary)).toEqual([false, true]);
+    expect(setProductPrimary(db, app.id, "missing").ok).toBe(false);
   });
 
   test("removes a repository with items only after confirmation", () => {
     const db = open();
     const app = project(db);
     const second = app.repos[1]!;
-    const item = createWorkItem(db, { initiativeID: app.id, repoID: second.id, title: "Need" });
+    const item = createWorkItem(db, { productID: app.id, repoID: second.id, title: "Need" });
     if (!item.ok) throw new Error(item.error);
 
-    expect(removeInitiativeRepo(db, app.id, second.id)).toEqual({
+    expect(removeProductRepo(db, app.id, second.id)).toEqual({
       ok: false,
       error: "há 1 work item(ns) neste repositório; confirme para removê-lo e deixá-los sem repositório",
       needsConfirmation: true,
@@ -216,74 +216,74 @@ describe("projects", () => {
     });
     expect(getWorkItem(db, item.item.id)?.repo_id).toBe(second.id);
 
-    expect(removeInitiativeRepo(db, app.id, second.id, { confirm: true }).ok).toBe(true);
+    expect(removeProductRepo(db, app.id, second.id, { confirm: true }).ok).toBe(true);
     expect(getWorkItem(db, item.item.id)?.repo_id).toBeNull();
-    expect(getInitiative(db, app.id)!.repos.map((repo) => repo.id)).toEqual([app.repos[0]!.id]);
+    expect(getProduct(db, app.id)!.repos.map((repo) => repo.id)).toEqual([app.repos[0]!.id]);
 
-    // The last repository can go too: the initiative just has none.
-    expect(removeInitiativeRepo(db, app.id, app.repos[0]!.id).ok).toBe(true);
-    expect(getInitiative(db, app.id)!.repos).toEqual([]);
+    // The last repository can go too: the product just has none.
+    expect(removeProductRepo(db, app.id, app.repos[0]!.id).ok).toBe(true);
+    expect(getProduct(db, app.id)!.repos).toEqual([]);
   });
 
   test("updates the name keeping ids and links", () => {
     const db = open();
     const app = project(db);
-    const item = createWorkItem(db, { initiativeID: app.id, title: "Need" });
+    const item = createWorkItem(db, { productID: app.id, title: "Need" });
     if (!item.ok) throw new Error(item.error);
 
-    const renamed = updateInitiative(db, { id: app.id, name: "  New name  " });
+    const renamed = updateProduct(db, { id: app.id, name: "  New name  " });
     expect(renamed.ok).toBe(true);
     if (!renamed.ok) return;
-    expect(renamed.initiative.name).toBe("New name");
-    expect(renamed.initiative.id).toBe(app.id);
-    expect(renamed.initiative.repos.map((repo) => repo.id)).toEqual(
+    expect(renamed.product.name).toBe("New name");
+    expect(renamed.product.id).toBe(app.id);
+    expect(renamed.product.repos.map((repo) => repo.id)).toEqual(
       app.repos.map((repo) => repo.id),
     );
-    expect(getWorkItem(db, item.item.id)?.initiative_id).toBe(app.id);
-    expect(updateInitiative(db, { id: app.id, name: "   " })).toEqual({
+    expect(getWorkItem(db, item.item.id)?.product_id).toBe(app.id);
+    expect(updateProduct(db, { id: app.id, name: "   " })).toEqual({
       ok: false,
-      error: "o nome da iniciativa é obrigatório",
+      error: "o nome do produto é obrigatório",
     });
-    expect(updateInitiative(db, { id: "missing", name: "x" }).ok).toBe(false);
+    expect(updateProduct(db, { id: "missing", name: "x" }).ok).toBe(false);
   });
 
   test("removing the primary promotes the next repository", () => {
     const db = open();
     const app = project(db);
     const second = app.repos[1]!;
-    setInitiativePrimary(db, app.id, second.id);
-    expect(removeInitiativeRepo(db, app.id, second.id).ok).toBe(true);
-    expect(getInitiative(db, app.id)!.repos.map((repo) => repo.primary)).toEqual([true]);
+    setProductPrimary(db, app.id, second.id);
+    expect(removeProductRepo(db, app.id, second.id).ok).toBe(true);
+    expect(getProduct(db, app.id)!.repos.map((repo) => repo.primary)).toEqual([true]);
   });
 });
 
 describe("repo selection", () => {
-  test("ensureInitiativeRepo reuses an existing repo and creates a new one", () => {
+  test("ensureProductRepo reuses an existing repo and creates a new one", () => {
     const db = open();
     const app = project(db);
 
-    const existing = ensureInitiativeRepo(db, app.id, "/work/app/");
+    const existing = ensureProductRepo(db, app.id, "/work/app/");
     expect(existing.ok).toBe(true);
     if (!existing.ok) return;
     expect(existing.created).toBe(false);
     expect(existing.repo.id).toBe(app.repos[0]!.id);
 
-    const added = ensureInitiativeRepo(db, app.id, "/work/extra");
+    const added = ensureProductRepo(db, app.id, "/work/extra");
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     expect(added.created).toBe(true);
-    expect(getInitiative(db, app.id)!.repos.map((repo) => repo.directory)).toContain("/work/extra");
+    expect(getProduct(db, app.id)!.repos.map((repo) => repo.directory)).toContain("/work/extra");
 
     const other = project(db, "Other", ["/work/other"]);
-    expect(ensureInitiativeRepo(db, other.id, "/work/extra").ok).toBe(false);
-    expect(ensureInitiativeRepo(db, other.id, "relative").ok).toBe(false);
+    expect(ensureProductRepo(db, other.id, "/work/extra").ok).toBe(false);
+    expect(ensureProductRepo(db, other.id, "relative").ok).toBe(false);
   });
 
-  test("setWorkItemRepo moves the item inside its initiative only", () => {
+  test("setWorkItemRepo moves the item inside its product only", () => {
     const db = open();
     const app = project(db);
     const other = project(db, "Other", ["/work/other"]);
-    const item = createWorkItem(db, { initiativeID: app.id, title: "Need" });
+    const item = createWorkItem(db, { productID: app.id, title: "Need" });
     if (!item.ok) throw new Error(item.error);
 
     const moved = setWorkItemRepo(db, { id: item.item.id, repoID: app.repos[1]!.id });
@@ -300,20 +300,20 @@ describe("work item containment", () => {
   test("requires a title and an existing project", () => {
     const db = open();
     const app = project(db);
-    expect(createWorkItem(db, { initiativeID: app.id, title: "   " }).ok).toBe(false);
-    expect(createWorkItem(db, { initiativeID: "missing", title: "Need" }).ok).toBe(false);
+    expect(createWorkItem(db, { productID: app.id, title: "   " }).ok).toBe(false);
+    expect(createWorkItem(db, { productID: "missing", title: "Need" }).ok).toBe(false);
   });
 
   test("belongs to the project and starts in the backlog, ranked", () => {
     const db = open();
     const app = project(db);
-    const first = createWorkItem(db, { initiativeID: app.id, title: "  First need  " });
-    const second = createWorkItem(db, { initiativeID: app.id, title: "Second need", origin: "agent" });
+    const first = createWorkItem(db, { productID: app.id, title: "  First need  " });
+    const second = createWorkItem(db, { productID: app.id, title: "Second need", origin: "agent" });
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
 
     expect(first.item.title).toBe("First need");
-    expect(first.item.initiative_id).toBe(app.id);
+    expect(first.item.product_id).toBe(app.id);
     expect(first.item.repo_id).toBeNull();
     expect(first.item.status).toBe("backlog");
     expect(first.item.rank).toBe(1);
@@ -328,17 +328,17 @@ describe("work item containment", () => {
     const app = project(db);
     const other = project(db, "Other", ["/work/other"]);
 
-    const ok = createWorkItem(db, { initiativeID: app.id, repoID: app.repos[1]!.id, title: "Need" });
+    const ok = createWorkItem(db, { productID: app.id, repoID: app.repos[1]!.id, title: "Need" });
     expect(ok.ok).toBe(true);
 
-    const wrong = createWorkItem(db, { initiativeID: app.id, repoID: other.repos[0]!.id, title: "Need" });
-    expect(wrong).toEqual({ ok: false, error: "o repositório não pertence a esta iniciativa" });
+    const wrong = createWorkItem(db, { productID: app.id, repoID: other.repos[0]!.id, title: "Need" });
+    expect(wrong).toEqual({ ok: false, error: "o repositório não pertence a este produto" });
   });
 
   test("updates the need, preserving what is omitted", () => {
     const db = open();
     const app = project(db);
-    const created = createWorkItem(db, { initiativeID: app.id, title: "Need", body: "why" });
+    const created = createWorkItem(db, { productID: app.id, title: "Need", body: "why" });
     if (!created.ok) throw new Error(created.error);
     const id = created.item.id;
 
@@ -362,46 +362,46 @@ describe("work item containment", () => {
     const db = open();
     const first = project(db, "First", ["/work/first"]);
     const second = project(db, "Second", ["/work/second"]);
-    createWorkItem(db, { initiativeID: first.id, title: "a1" });
-    createWorkItem(db, { initiativeID: second.id, title: "b1" });
+    createWorkItem(db, { productID: first.id, title: "a1" });
+    createWorkItem(db, { productID: second.id, title: "b1" });
     expect(listWorkItemsAll(db).map((item) => item.title).sort()).toEqual(["a1", "b1"]);
   });
 
   test("getWorkItem returns what was stored", () => {
     const db = open();
     const app = project(db);
-    const created = createWorkItem(db, { initiativeID: app.id, title: "Need", body: "  why  " });
+    const created = createWorkItem(db, { productID: app.id, title: "Need", body: "  why  " });
     if (!created.ok) throw new Error(created.error);
     expect(getWorkItem(db, created.item.id)?.body).toBe("why");
     expect(getWorkItem(db, "missing")).toBeUndefined();
   });
 });
 
-describe("initiative overview", () => {
+describe("product overview", () => {
   test("schema v12 carries the overview column", () => {
     const db = open();
-    const columns = db.prepare("PRAGMA table_info(initiatives)").all() as { name: string }[];
+    const columns = db.prepare("PRAGMA table_info(products)").all() as { name: string }[];
     expect(columns.some((column) => column.name === "overview")).toBe(true);
     expect(schemaVersion(db)).toBe(SCHEMA_VERSION);
   });
 
   test("the overview round-trips", () => {
     const db = open();
-    const created = createInitiative(db, {
+    const created = createProduct(db, {
       name: "App",
       overview: "# What\n\nA todo app.",
       repos: [{ directory: "/work/app" }],
     });
     if (!created.ok) throw new Error(created.error);
-    expect(created.initiative.overview).toBe("# What\n\nA todo app.");
+    expect(created.product.overview).toBe("# What\n\nA todo app.");
 
     // Omitted fields are kept; a blank overview clears it and nothing else.
-    const renamed = updateInitiative(db, { id: created.initiative.id, name: "App 2" });
+    const renamed = updateProduct(db, { id: created.product.id, name: "App 2" });
     expect(renamed.ok).toBe(true);
-    expect(getInitiative(db, created.initiative.id)?.overview).toBe("# What\n\nA todo app.");
+    expect(getProduct(db, created.product.id)?.overview).toBe("# What\n\nA todo app.");
 
-    const cleared = updateInitiative(db, { id: created.initiative.id, overview: "   " });
+    const cleared = updateProduct(db, { id: created.product.id, overview: "   " });
     expect(cleared.ok).toBe(true);
-    expect(getInitiative(db, created.initiative.id)?.overview).toBe(null);
+    expect(getProduct(db, created.product.id)?.overview).toBe(null);
   });
 });

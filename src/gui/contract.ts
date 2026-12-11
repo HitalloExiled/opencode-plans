@@ -102,7 +102,7 @@ export type Status = {
   server?: ServerBlock | undefined;
 };
 
-export type InitiativeRepo = {
+export type ProductRepo = {
   id: string;
   directory: string;
   label: string;
@@ -110,46 +110,46 @@ export type InitiativeRepo = {
   position: number;
 };
 
-export type Initiative = {
+export type Product = {
   id: string;
   name: string;
-  /** Overview: what the initiative is, read by the agent when planning. */
+  /** Overview: what the product is, read by the agent when planning. */
   overview?: string | undefined;
   createdAt: string;
   updatedAt: string;
-  repos: readonly InitiativeRepo[];
+  repos: readonly ProductRepo[];
   /** Run settings (F4). */
   baseBranch?: string | undefined;
   maxParallel?: number | undefined;
   verifyCommand?: string | undefined;
 };
 
-export type InitiativeResult = {
+export type ProductResult = {
   ok: boolean;
   error?: string | undefined;
-  initiative?: Initiative | undefined;
+  product?: Product | undefined;
   /** The workspace has items; send `confirm: true` to remove it anyway. */
   needsConfirmation?: boolean | undefined;
   items?: number | undefined;
 };
 
-export type CreateInitiativeInput = {
+export type CreateProductInput = {
   name: string;
   repos: readonly { directory: string; label?: string | undefined }[];
 };
 
-export type InitiativeRepoInput = {
-  initiativeID: string;
+export type ProductRepoInput = {
+  productID: string;
   directory: string;
   label?: string | undefined;
 };
 
-export type InitiativeRepoRef = {
-  initiativeID: string;
+export type ProductRepoRef = {
+  productID: string;
   repoID: string;
 };
 
-export type RemoveInitiativeRepoInput = InitiativeRepoRef & {
+export type RemoveProductRepoInput = ProductRepoRef & {
   confirm?: boolean | undefined;
 };
 
@@ -174,7 +174,7 @@ export type WorkBlocker = { title: string; status: WorkItemStatus };
 
 export type WorkItem = {
   id: string;
-  initiativeID: string;
+  productID: string;
   repoID?: string | undefined;
   parentID?: string | undefined;
   title: string;
@@ -187,12 +187,12 @@ export type WorkItem = {
 };
 
 export type WorkGroup = {
-  initiative: Initiative;
+  product: Product;
   items: readonly WorkItem[];
 };
 
 export type WorkListInput = {
-  scope: "initiative" | "all";
+  scope: "product" | "all";
   /** Session directory; resolves the project for `scope: "project"`. */
   directory?: string | undefined;
 };
@@ -207,8 +207,8 @@ export type WorkMapEntry = {
 
 export type WorkItemDetail = {
   item: WorkItem & { body: string; closedAt?: string | undefined };
-  initiative: Initiative;
-  /** Every card of the initiative with its blockers (the overview). */
+  product: Product;
+  /** Every card of the product with its blockers (the overview). */
   map: readonly WorkMapEntry[];
   /** Items this one depends on. */
   blockedBy: readonly WorkItem[];
@@ -226,7 +226,7 @@ export type WorkItemDetail = {
 
 export type SaveWorkItemInput = {
   id?: string | undefined;
-  /** Required when creating: resolves (or creates) the initiative. */
+  /** Required when creating: resolves (or creates) the product. */
   directory?: string | undefined;
   title: string;
   body?: string | undefined;
@@ -348,7 +348,7 @@ export const planResultSchema = Schema.Struct({
   plan: Schema.optional(planSchema),
 });
 
-export const initiativeRepoSchema = Schema.Struct({
+export const productRepoSchema = Schema.Struct({
   id: Schema.String,
   directory: Schema.String,
   label: Schema.String,
@@ -356,51 +356,51 @@ export const initiativeRepoSchema = Schema.Struct({
   position: Schema.Number,
 });
 
-export const initiativeSchema = Schema.Struct({
+export const productSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   overview: optString,
   createdAt: Schema.String,
   updatedAt: Schema.String,
-  repos: Schema.Array(initiativeRepoSchema),
+  repos: Schema.Array(productRepoSchema),
   baseBranch: optString,
   maxParallel: Schema.optional(Schema.Number),
   verifyCommand: optString,
 });
 
-export const initiativeResultSchema = Schema.Struct({
+export const productResultSchema = Schema.Struct({
   ok: Schema.Boolean,
   error: optString,
-  initiative: Schema.optional(initiativeSchema),
+  product: Schema.optional(productSchema),
   needsConfirmation: Schema.optional(Schema.Boolean),
   items: optNum,
 });
 
-export const createInitiativeInputSchema = Schema.Struct({
+export const createProductInputSchema = Schema.Struct({
   name: Schema.String,
   overview: optString,
   repos: Schema.optional(Schema.Array(Schema.Struct({ directory: Schema.String, label: optString }))),
 });
 
-export const updateInitiativeInputSchema = Schema.Struct({
+export const updateProductInputSchema = Schema.Struct({
   id: Schema.String,
   name: optString,
   overview: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-export const initiativeRepoInputSchema = Schema.Struct({
-  initiativeID: Schema.String,
+export const productRepoInputSchema = Schema.Struct({
+  productID: Schema.String,
   directory: Schema.String,
   label: optString,
 });
 
-export const initiativeRepoRefSchema = Schema.Struct({
-  initiativeID: Schema.String,
+export const productRepoRefSchema = Schema.Struct({
+  productID: Schema.String,
   repoID: Schema.String,
 });
 
-export const removeInitiativeRepoInputSchema = Schema.Struct({
-  initiativeID: Schema.String,
+export const removeProductRepoInputSchema = Schema.Struct({
+  productID: Schema.String,
   repoID: Schema.String,
   confirm: Schema.optional(Schema.Boolean),
 });
@@ -420,7 +420,7 @@ export const workBlockerSchema = Schema.Struct({ title: Schema.String, status: w
 
 export const workItemSchema = Schema.Struct({
   id: Schema.String,
-  initiativeID: Schema.String,
+  productID: Schema.String,
   repoID: optString,
   parentID: optString,
   title: Schema.String,
@@ -433,7 +433,7 @@ export const workItemSchema = Schema.Struct({
 });
 
 export const workGroupSchema = Schema.Struct({
-  initiative: initiativeSchema,
+  product: productSchema,
   items: Schema.Array(workItemSchema),
 });
 
@@ -457,7 +457,7 @@ export const workMapEntrySchema = Schema.Struct({
 
 export const workItemDetailSchema = Schema.Struct({
   item: workItemFullSchema,
-  initiative: initiativeSchema,
+  product: productSchema,
   map: Schema.Array(workMapEntrySchema),
   blockedBy: Schema.Array(workItemSchema),
   blocks: Schema.Array(workItemSchema),
@@ -533,22 +533,22 @@ export const workGraphSchema = Schema.Struct({
   edges: Schema.Array(workGraphEdgeSchema),
 });
 
-export const workGraphInputSchema = Schema.Struct({ initiativeID: Schema.String });
+export const workGraphInputSchema = Schema.Struct({ productID: Schema.String });
 
 export const setWorkItemRepoInputSchema = Schema.Struct({
   id: Schema.String,
   repoID: Schema.String,
 });
 
-export const ensureInitiativeRepoInputSchema = Schema.Struct({
-  initiativeID: Schema.String,
+export const ensureProductRepoInputSchema = Schema.Struct({
+  productID: Schema.String,
   directory: Schema.String,
 });
 
 export const ensureRepoResultSchema = Schema.Struct({
   ok: Schema.Boolean,
   error: optString,
-  repo: Schema.optional(initiativeRepoSchema),
+  repo: Schema.optional(productRepoSchema),
   created: Schema.optional(Schema.Boolean),
 });
 
@@ -559,7 +559,7 @@ export const workItemIdInputSchema = Schema.Struct({
 export const saveWorkItemInputSchema = Schema.Struct({
   id: optString,
   directory: optString,
-  initiativeID: optString,
+  productID: optString,
   title: Schema.String,
   body: optString,
 });
@@ -708,7 +708,7 @@ export const planChangeSchema = Schema.Struct({
 });
 
 /* ------------------------------------------------------------------ */
-/* Initiative runs (F4)                                                   */
+/* Product runs (F4)                                                   */
 /* ------------------------------------------------------------------ */
 
 export type RunItemView = {
@@ -737,7 +737,7 @@ export type MergeEntryView = {
 
 export type RunView = {
   id: string;
-  initiativeID: string;
+  productID: string;
   baseRef: string;
   status: string;
   maxParallel: number;
@@ -792,7 +792,7 @@ export const mergeEntryViewSchema = Schema.Struct({
 
 export const runViewSchema = Schema.Struct({
   id: Schema.String,
-  initiativeID: Schema.String,
+  productID: Schema.String,
   baseRef: Schema.String,
   status: Schema.String,
   maxParallel: Schema.Number,
@@ -835,7 +835,7 @@ export const runStartViewSchema = Schema.Struct({
 export const runIDInputSchema = Schema.Struct({ runID: Schema.String });
 
 export const runProjectInputSchema = Schema.Struct({
-  initiativeID: Schema.String,
+  productID: Schema.String,
   directory: Schema.String,
 });
 
@@ -845,7 +845,7 @@ export const runRetryInputSchema = Schema.Struct({
 });
 
 export const runSettingsInputSchema = Schema.Struct({
-  initiativeID: Schema.String,
+  productID: Schema.String,
   baseBranch: Schema.optional(Schema.NullOr(Schema.String)),
   maxParallel: Schema.optional(Schema.Number),
   verifyCommand: Schema.optional(Schema.NullOr(Schema.String)),
@@ -923,29 +923,29 @@ export const PlansRpc = Rpc.define({
       input: Schema.toStandardSchemaV1(Schema.String),
       output: Schema.toStandardSchemaV1(Schema.Null),
     },
-    listInitiatives: {
+    listProducts: {
       input: Schema.toStandardSchemaV1(Schema.Struct({})),
-      output: Schema.toStandardSchemaV1(Schema.Array(initiativeSchema)),
+      output: Schema.toStandardSchemaV1(Schema.Array(productSchema)),
     },
-    createInitiative: {
-      input: Schema.toStandardSchemaV1(createInitiativeInputSchema),
-      output: Schema.toStandardSchemaV1(initiativeResultSchema),
+    createProduct: {
+      input: Schema.toStandardSchemaV1(createProductInputSchema),
+      output: Schema.toStandardSchemaV1(productResultSchema),
     },
-    updateInitiative: {
-      input: Schema.toStandardSchemaV1(updateInitiativeInputSchema),
-      output: Schema.toStandardSchemaV1(initiativeResultSchema),
+    updateProduct: {
+      input: Schema.toStandardSchemaV1(updateProductInputSchema),
+      output: Schema.toStandardSchemaV1(productResultSchema),
     },
-    addInitiativeRepo: {
-      input: Schema.toStandardSchemaV1(initiativeRepoInputSchema),
-      output: Schema.toStandardSchemaV1(initiativeResultSchema),
+    addProductRepo: {
+      input: Schema.toStandardSchemaV1(productRepoInputSchema),
+      output: Schema.toStandardSchemaV1(productResultSchema),
     },
-    removeInitiativeRepo: {
-      input: Schema.toStandardSchemaV1(removeInitiativeRepoInputSchema),
-      output: Schema.toStandardSchemaV1(initiativeResultSchema),
+    removeProductRepo: {
+      input: Schema.toStandardSchemaV1(removeProductRepoInputSchema),
+      output: Schema.toStandardSchemaV1(productResultSchema),
     },
-    setInitiativePrimary: {
-      input: Schema.toStandardSchemaV1(initiativeRepoRefSchema),
-      output: Schema.toStandardSchemaV1(initiativeResultSchema),
+    setProductPrimary: {
+      input: Schema.toStandardSchemaV1(productRepoRefSchema),
+      output: Schema.toStandardSchemaV1(productResultSchema),
     },
     listWorkItems: {
       input: Schema.toStandardSchemaV1(workListInputSchema),
@@ -979,7 +979,7 @@ export const PlansRpc = Rpc.define({
       input: Schema.toStandardSchemaV1(workItemIdInputSchema),
       output: Schema.toStandardSchemaV1(opResultSchema),
     },
-    deleteInitiative: {
+    deleteProduct: {
       input: Schema.toStandardSchemaV1(Schema.Struct({ id: Schema.String })),
       output: Schema.toStandardSchemaV1(opResultSchema),
     },
@@ -987,8 +987,8 @@ export const PlansRpc = Rpc.define({
       input: Schema.toStandardSchemaV1(setWorkItemRepoInputSchema),
       output: Schema.toStandardSchemaV1(workItemResultSchema),
     },
-    ensureInitiativeRepo: {
-      input: Schema.toStandardSchemaV1(ensureInitiativeRepoInputSchema),
+    ensureProductRepo: {
+      input: Schema.toStandardSchemaV1(ensureProductRepoInputSchema),
       output: Schema.toStandardSchemaV1(ensureRepoResultSchema),
     },
     addWorkItemDep: {
@@ -1012,7 +1012,7 @@ export const PlansRpc = Rpc.define({
       output: Schema.toStandardSchemaV1(runStartViewSchema),
     },
     runActive: {
-      input: Schema.toStandardSchemaV1(Schema.Struct({ initiativeID: Schema.String })),
+      input: Schema.toStandardSchemaV1(Schema.Struct({ productID: Schema.String })),
       output: Schema.toStandardSchemaV1(Schema.NullOr(runViewSchema)),
     },
     runGet: {
@@ -1041,7 +1041,7 @@ export const PlansRpc = Rpc.define({
     },
     runSettings: {
       input: Schema.toStandardSchemaV1(runSettingsInputSchema),
-      output: Schema.toStandardSchemaV1(initiativeResultSchema),
+      output: Schema.toStandardSchemaV1(productResultSchema),
     },
     modelDefault: {
       input: Schema.toStandardSchemaV1(modelDefaultInputSchema),

@@ -14,8 +14,8 @@ import {
   WORK_STATUS_ORDER,
   type Plan,
   type PlanResult,
-  type Initiative,
-  type InitiativeResult,
+  type Product,
+  type ProductResult,
   type Status,
   type MergeEntryView,
   type RunItemView,
@@ -33,12 +33,12 @@ import { cancelProjectRun, preflightRun, resumeProjectRun, retryRunItem, startPr
 import { beginWork, endWork } from "./work-execution.js";
 import {
   activeRun,
-  addInitiativeRepo,
+  addProductRepo,
   addWorkItemDep as addDepRow,
   countPlans,
-  createInitiative,
+  createProduct,
   createWorkItem,
-  deleteInitiative as deleteInitiativeRow,
+  deleteProduct as deleteProductRow,
   deletePlan,
   deleteWorkItem as deleteWorkItemRow,
   finishPlanExecutions,
@@ -47,16 +47,16 @@ import {
   depEdges,
   getPlan,
   getPlanByWorkItem,
-  getInitiative,
+  getProduct,
   getStore,
   getRun,
   getWorkItem as getWorkItemRow,
-  initiativeMap,
+  productMap,
   listMergeQueue,
   listPlans,
   listRunItems,
-  listInitiatives,
-  listWorkItems as listInitiativeWorkItems,
+  listProducts,
+  listWorkItems as listProductWorkItems,
   listWorkItemsAll,
   movePlan,
   moveWorkItem as moveWorkItemRow,
@@ -64,16 +64,16 @@ import {
   planProgress,
   plansDbPath,
   recomputeImplicitDeps,
-  removeInitiativeRepo,
+  removeProductRepo,
   removeWorkItemDep as removeDepRow,
-  updateInitiative as updateInitiativeRow,
+  updateProduct as updateProductRow,
   requireStore,
-  resolveInitiative,
+  resolveProduct,
   savePlan,
   schemaVersion,
-  ensureInitiativeRepo as ensureInitiativeRepoRow,
-  setInitiativePrimary,
-  setInitiativeRunSettings,
+  ensureProductRepo as ensureProductRepoRow,
+  setProductPrimary,
+  setProductRunSettings,
   setStep,
   setPlanWorkItem as setPlanWorkItemRow,
   setWorkItemRepo as setWorkItemRepoRow,
@@ -85,7 +85,7 @@ import {
   workItemDeps,
   type Db,
   type Plan as StorePlan,
-  type Initiative as StoreInitiative,
+  type Product as StoreProduct,
   type SaveOk,
   type WorkItemRow as StoreWorkItemRow,
   type WriteError,
@@ -118,7 +118,7 @@ const toPlan = (plan: StorePlan): Plan => ({
 const fromWrite = (result: SaveOk | WriteError): PlanResult =>
   result.ok ? { ok: true, plan: toPlan(result.plan) } : { ok: false, error: result.error };
 
-const toInitiativeRepo = (repo: StoreInitiative["repos"][number]) => ({
+const toProductRepo = (repo: StoreProduct["repos"][number]) => ({
   id: repo.id,
   directory: repo.directory,
   label: repo.label,
@@ -126,16 +126,16 @@ const toInitiativeRepo = (repo: StoreInitiative["repos"][number]) => ({
   position: repo.position,
 });
 
-const toInitiative = (initiative: StoreInitiative): Initiative => ({
-  id: initiative.id,
-  name: initiative.name,
-  ...(initiative.overview ? { overview: initiative.overview } : {}),
-  createdAt: initiative.created_at,
-  updatedAt: initiative.updated_at,
-  ...(initiative.base_branch ? { baseBranch: initiative.base_branch } : {}),
-  maxParallel: initiative.max_parallel,
-  ...(initiative.verify_command ? { verifyCommand: initiative.verify_command } : {}),
-  repos: initiative.repos.map((repo) => ({
+const toProduct = (product: StoreProduct): Product => ({
+  id: product.id,
+  name: product.name,
+  ...(product.overview ? { overview: product.overview } : {}),
+  createdAt: product.created_at,
+  updatedAt: product.updated_at,
+  ...(product.base_branch ? { baseBranch: product.base_branch } : {}),
+  maxParallel: product.max_parallel,
+  ...(product.verify_command ? { verifyCommand: product.verify_command } : {}),
+  repos: product.repos.map((repo) => ({
     id: repo.id,
     directory: repo.directory,
     label: repo.label,
@@ -169,7 +169,7 @@ function buildRunView(db: Db, run: NonNullable<ReturnType<typeof getRun>>): RunV
   }));
   return {
     id: run.id,
-    initiativeID: run.initiative_id,
+    productID: run.product_id,
     baseRef: run.base_ref,
     status: run.status,
     maxParallel: run.max_parallel,
@@ -182,12 +182,12 @@ function buildRunView(db: Db, run: NonNullable<ReturnType<typeof getRun>>): RunV
   };
 }
 
-const initiativeOk = (initiative: StoreInitiative): InitiativeResult => ({ ok: true, initiative: toInitiative(initiative) });
+const productOk = (product: StoreProduct): ProductResult => ({ ok: true, product: toProduct(product) });
 
-const initiativeError = (
+const productError = (
   error: string,
   extra: { needsConfirmation?: boolean | undefined; items?: number | undefined } = {},
-): InitiativeResult => ({
+): ProductResult => ({
   ok: false,
   error,
   ...(extra.needsConfirmation ? { needsConfirmation: true } : {}),
@@ -196,7 +196,7 @@ const initiativeError = (
 
 const toWorkItem = (db: Db, item: StoreWorkItemRow): WorkItem => ({
   id: item.id,
-  initiativeID: item.initiative_id,
+  productID: item.product_id,
   ...(item.repo_id ? { repoID: item.repo_id } : {}),
   ...(item.parent_id ? { parentID: item.parent_id } : {}),
   title: item.title,
@@ -322,7 +322,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
         if (result.plan.work_item_id) {
           const item = getWorkItemRow(store.db, result.plan.work_item_id);
-          if (item) recomputeImplicitDeps(store.db, item.initiative_id);
+          if (item) recomputeImplicitDeps(store.db, item.product_id);
         }
         // A plan can finish here: manual executions queue a merge to drain.
         wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);
@@ -460,14 +460,14 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       return null;
     },
 
-    listInitiatives: async () => {
+    listProducts: async () => {
       const store = await requireStore();
-      return listInitiatives(store.db).map(toInitiative);
+      return listProducts(store.db).map(toProduct);
     },
 
-    createInitiative: async (input) => {
+    createProduct: async (input) => {
       const store = await requireStore();
-      const result = createInitiative(store.db, {
+      const result = createProduct(store.db, {
         name: input.name,
         overview: input.overview,
         repos: (input.repos ?? []).map((repo) => ({
@@ -475,82 +475,82 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
           ...(repo.label ? { label: repo.label } : {}),
         })),
       });
-      return result.ok ? initiativeOk(result.initiative) : initiativeError(result.error);
+      return result.ok ? productOk(result.product) : productError(result.error);
     },
 
-    updateInitiative: async (input) => {
+    updateProduct: async (input) => {
       const store = await requireStore();
-      const result = updateInitiativeRow(store.db, {
+      const result = updateProductRow(store.db, {
         id: input.id,
         name: input.name,
         overview: input.overview,
       });
-      return result.ok ? initiativeOk(result.initiative) : initiativeError(result.error);
+      return result.ok ? productOk(result.product) : productError(result.error);
     },
 
-    addInitiativeRepo: async (input) => {
+    addProductRepo: async (input) => {
       const store = await requireStore();
-      const result = addInitiativeRepo(store.db, input.initiativeID, {
+      const result = addProductRepo(store.db, input.productID, {
         directory: input.directory,
         ...(input.label ? { label: input.label } : {}),
       });
-      if (!result.ok) return initiativeError(result.error);
-      const initiative = getInitiative(store.db, input.initiativeID);
-      return initiative ? initiativeOk(initiative) : initiativeError("iniciativa não encontrado após adicionar o repositório");
+      if (!result.ok) return productError(result.error);
+      const product = getProduct(store.db, input.productID);
+      return product ? productOk(product) : productError("produto não encontrado após adicionar o repositório");
     },
 
-    removeInitiativeRepo: async (input) => {
+    removeProductRepo: async (input) => {
       const store = await requireStore();
-      const result = removeInitiativeRepo(store.db, input.initiativeID, input.repoID, {
+      const result = removeProductRepo(store.db, input.productID, input.repoID, {
         confirm: input.confirm === true,
       });
       if (!result.ok) {
-        return initiativeError(result.error, {
+        return productError(result.error, {
           needsConfirmation: result.needsConfirmation === true,
           ...(result.items !== undefined ? { items: result.items } : {}),
         });
       }
-      const initiative = getInitiative(store.db, input.initiativeID);
-      return initiative ? initiativeOk(initiative) : initiativeError("iniciativa não encontrado após remover o repositório");
+      const product = getProduct(store.db, input.productID);
+      return product ? productOk(product) : productError("produto não encontrado após remover o repositório");
     },
 
-    setInitiativePrimary: async (input) => {
+    setProductPrimary: async (input) => {
       const store = await requireStore();
-      const result = setInitiativePrimary(store.db, input.initiativeID, input.repoID);
-      if (!result.ok) return initiativeError(result.error);
-      const initiative = getInitiative(store.db, input.initiativeID);
-      return initiative ? initiativeOk(initiative) : initiativeError("iniciativa não encontrado após trocar o primary");
+      const result = setProductPrimary(store.db, input.productID, input.repoID);
+      if (!result.ok) return productError(result.error);
+      const product = getProduct(store.db, input.productID);
+      return product ? productOk(product) : productError("produto não encontrado após trocar o primary");
     },
 
     listWorkItems: async (input) => {
       const store = await requireStore();
       if (input.scope === "project") {
         if (!input.directory) return [];
-        const resolved = resolveInitiative(store.db, input.directory);
+        const resolved = resolveProduct(store.db, input.directory);
         if (!resolved) return [];
         return [
           {
-            initiative: toInitiative(resolved.initiative),
-            items: sortWorkItems(listInitiativeWorkItems(store.db, resolved.initiative.id)).map((item) =>
+            product: toProduct(resolved.product),
+            items: sortWorkItems(listProductWorkItems(store.db, resolved.product.id)).map((item) =>
               toWorkItem(store.db, item),
             ),
           },
         ];
       }
 
-      const initiatives = listInitiatives(store.db);
+      const products = listProducts(store.db);
       const byProject = new Map<string, StoreWorkItemRow[]>();
       for (const item of listWorkItemsAll(store.db)) {
-        const bucket = byProject.get(item.initiative_id);
+        const bucket = byProject.get(item.product_id);
         if (bucket) bucket.push(item);
-        else byProject.set(item.initiative_id, [item]);
+        else byProject.set(item.product_id, [item]);
       }
-      return initiatives
-        .map((initiative) => ({ initiative, items: sortWorkItems(byProject.get(initiative.id) ?? []) }))
+      return products
+        .map((product) => ({ product, items: sortWorkItems(byProject.get(product.id) ?? []) }))
         .filter((group) => group.items.length > 0)
-        .sort((a, b) => a.initiative.name.localeCompare(b.initiative.name))
+        .sort((a, b) => a.product.name.localeCompare(b.product.name))
         .map((group) => ({
-          initiative: toInitiative(group.initiative),
+          product: toProduct(group.product),
           items: group.items.map((item) => toWorkItem(store.db, item)),
         }));
     },
@@ -559,16 +559,16 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       const store = await requireStore();
       const item = getWorkItemRow(store.db, input.id);
       if (!item) return null;
-      const initiative = getInitiative(store.db, item.initiative_id);
-      if (!initiative) return null;
+      const product = getProduct(store.db, item.product_id);
+      if (!product) return null;
       const deps = workItemDeps(store.db, item.id);
       const parent = item.parent_id ? getWorkItemRow(store.db, item.parent_id) : undefined;
       const plan = getPlanByWorkItem(store.db, item.id);
       const progress = plan ? planProgress(plan) : undefined;
       return {
         item: toWorkItemFull(store.db, item),
-        initiative: toInitiative(initiative),
-        map: initiativeMap(store.db, item.initiative_id),
+        product: toProduct(product),
+        map: productMap(store.db, item.product_id),
         blockedBy: deps.blockedBy.map((dep) => toWorkItem(store.db, dep)),
         blocks: deps.blocks.map((dep) => toWorkItem(store.db, dep)),
         parent: parent ? toWorkItem(store.db, parent) : null,
@@ -600,9 +600,9 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         const result = updateWorkItem(store.db, { id: input.id, title: input.title, body: input.body });
         return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
       }
-      if (input.initiativeID) {
+      if (input.productID) {
         const result = createWorkItem(store.db, {
-          initiativeID: input.initiativeID,
+          productID: input.productID,
           title: input.title,
           body: input.body,
           origin: "user",
@@ -612,7 +612,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         return { ok: true, item: toWorkItem(store.db, result.item) };
       }
       if (!input.directory) {
-        return { ok: false, error: "iniciativa ou diretório é obrigatório para criar um work item" };
+        return { ok: false, error: "produto ou diretório é obrigatório para criar um work item" };
       }
       const result = captureWorkItem(store.db, {
         directory: input.directory,
@@ -646,7 +646,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
 
     getWorkGraph: async (input) => {
       const store = await requireStore();
-      const items = listInitiativeWorkItems(store.db, input.initiativeID);
+      const items = listProductWorkItems(store.db, input.productID);
       const nodes = items.map((item) => {
         const plan = getPlanByWorkItem(store.db, item.id);
         const progress = plan ? planProgress(plan) : undefined;
@@ -669,7 +669,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
             : {}),
         };
       });
-      const edges = depEdges(store.db, input.initiativeID).map((edge) => ({
+      const edges = depEdges(store.db, input.productID).map((edge) => ({
         itemID: edge.itemID,
         blocksID: edge.blocksID,
         kind: edge.kind === "implicit" ? ("implicit" as const) : ("explicit" as const),
@@ -694,9 +694,9 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       return { ok: true };
     },
 
-    deleteInitiative: async (input) => {
+    deleteProduct: async (input) => {
       const store = await requireStore();
-      const result = deleteInitiativeRow(store.db, input.id);
+      const result = deleteProductRow(store.db, input.id);
       if (!result.ok) return { ok: false, error: result.error };
       emitPlanChange({ sessionID: "" });
       return { ok: true };
@@ -708,11 +708,11 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       return result.ok ? { ok: true, item: toWorkItem(store.db, result.item) } : { ok: false, error: result.error };
     },
 
-    ensureInitiativeRepo: async (input) => {
+    ensureProductRepo: async (input) => {
       const store = await requireStore();
-      const result = ensureInitiativeRepoRow(store.db, input.initiativeID, input.directory);
+      const result = ensureProductRepoRow(store.db, input.productID, input.directory);
       if (!result.ok) return { ok: false, error: result.error };
-      return { ok: true, repo: toInitiativeRepo(result.repo), created: result.created };
+      return { ok: true, repo: toProductRepo(result.repo), created: result.created };
     },
 
     addWorkItemDep: async (input) => {
@@ -734,7 +734,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
     },
     runPreflight: async (input) => {
       const store = await requireStore();
-      const result = await preflightRun(store.db, input.initiativeID, input.directory);
+      const result = await preflightRun(store.db, input.productID, input.directory);
       if (!result.ok) return { ok: false, blockers: result.blockers, items: [] };
       return {
         ok: true,
@@ -753,12 +753,12 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
 
     runStart: async (input) => {
       const store = await requireStore();
-      return startProjectRun(ctx, store.db, { initiativeID: input.initiativeID, directory: input.directory });
+      return startProjectRun(ctx, store.db, { productID: input.productID, directory: input.directory });
     },
 
     runActive: async (input) => {
       const store = await requireStore();
-      const run = activeRun(store.db, input.initiativeID);
+      const run = activeRun(store.db, input.productID);
       return run ? buildRunView(store.db, run) : null;
     },
 
@@ -823,12 +823,12 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
 
     runSettings: async (input) => {
       const store = await requireStore();
-      const result = setInitiativeRunSettings(store.db, input.initiativeID, {
+      const result = setProductRunSettings(store.db, input.productID, {
         baseBranch: input.baseBranch,
         maxParallel: input.maxParallel,
         verifyCommand: input.verifyCommand,
       });
-      return result.ok ? initiativeOk(result.initiative) : initiativeError(result.error);
+      return result.ok ? productOk(result.product) : productError(result.error);
     },
 
     modelDefault: async (input) => {

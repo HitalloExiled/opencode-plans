@@ -14,7 +14,7 @@ const temp = () => {
 };
 process.env.PLANS_DB = join(temp(), "plans.db");
 
-const { addWorkItemDep, createInitiative, createWorkItem, initSchema, setWorkItemStatus, startExecution } =
+const { addWorkItemDep, createProduct, createWorkItem, initSchema, setWorkItemStatus, startExecution } =
   await import("../src/store");
 type Db = import("../src/store").Db;
 const { beginWork, endWork, executionWorktree, isRepoBusy, treeClean } = await import("../src/work-execution");
@@ -96,10 +96,10 @@ describe("beginWork", () => {
   test("a pending dependency blocks the branch until it is merged", async () => {
     const db = open();
     const dir = repo();
-    const initiative = createInitiative(db, { name: "Chain", repos: [{ directory: dir }] });
-    if (!initiative.ok) throw new Error(initiative.error);
-    const first = createWorkItem(db, { initiativeID: initiative.initiative.id, title: "First" });
-    const second = createWorkItem(db, { initiativeID: initiative.initiative.id, title: "Second" });
+    const product = createProduct(db, { name: "Chain", repos: [{ directory: dir }] });
+    if (!product.ok) throw new Error(product.error);
+    const first = createWorkItem(db, { productID: product.product.id, title: "First" });
+    const second = createWorkItem(db, { productID: product.product.id, title: "Second" });
     if (!first.ok || !second.ok) throw new Error("items");
     addWorkItemDep(db, { itemID: second.item.id, blocksID: first.item.id });
 

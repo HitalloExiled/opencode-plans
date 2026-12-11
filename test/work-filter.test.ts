@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { filterWorkGroups } from "../src/work-filter";
-import type { Initiative, WorkGroup, WorkItem } from "../src/gui/contract";
+import type { Product, WorkGroup, WorkItem } from "../src/gui/contract";
 
-const initiative = (id: string): Initiative => ({
+const product = (id: string): Product => ({
   id,
   name: id,
   createdAt: "",
@@ -13,11 +13,11 @@ const initiative = (id: string): Initiative => ({
 const item = (
   id: string,
   origin: "user" | "agent",
-  initiativeID = "p1",
+  productID = "p1",
   status: WorkItem["status"] = "backlog",
 ): WorkItem => ({
   id,
-  initiativeID,
+  productID,
   title: id,
   status,
   rank: 1,
@@ -27,7 +27,7 @@ const item = (
   blockedBy: [],
 });
 
-const group = (id: string, items: WorkItem[]): WorkGroup => ({ initiative: initiative(id), items });
+const group = (id: string, items: WorkItem[]): WorkGroup => ({ product: product(id), items });
 
 const ids = (groups: WorkGroup[]) => groups.flatMap((entry) => entry.items.map((item) => item.id));
 
@@ -50,7 +50,7 @@ describe("filterWorkGroups", () => {
     ];
     const filtered = filterWorkGroups(groups, { agentOnly: true, showDropped: false });
     expect(filtered).toHaveLength(1);
-    expect(filtered[0]!.initiative.id).toBe("p1");
+    expect(filtered[0]!.product.id).toBe("p1");
     expect(ids(filtered)).toEqual(["b"]);
 
     expect(filterWorkGroups([group("p1", [item("a", "user")])], { agentOnly: true, showDropped: true })).toEqual(

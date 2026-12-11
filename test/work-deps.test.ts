@@ -4,7 +4,7 @@ const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
   addWorkItemDep,
-  createInitiative,
+  createProduct,
   createWorkItem,
   depEdges,
   initSchema,
@@ -21,27 +21,27 @@ const open = (): Db => {
 
 function setup() {
   const db = open();
-  const project = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
+  const project = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
   if (!project.ok) throw new Error(project.error);
   const add = (title: string) => {
-    const result = createWorkItem(db, { initiativeID: project.initiative.id, title });
+    const result = createWorkItem(db, { productID: project.product.id, title });
     if (!result.ok) throw new Error(result.error);
     return result.item;
   };
   const a = add("A");
   const b = add("B");
   const c = add("C");
-  return { db, initiativeID: project.initiative.id, a, b, c };
+  return { db, productID: project.product.id, a, b, c };
 }
 
 const titles = (items: readonly { title: string }[]) => items.map((item) => item.title);
 
 describe("depEdges", () => {
-  test("returns the edges of the initiative with their kind", () => {
-    const { db, initiativeID, a, b } = setup();
+  test("returns the edges of the product with their kind", () => {
+    const { db, productID, a, b } = setup();
     addWorkItemDep(db, { itemID: b.id, blocksID: a.id });
 
-    expect(depEdges(db, initiativeID)).toEqual([
+    expect(depEdges(db, productID)).toEqual([
       { itemID: b.id, blocksID: a.id, kind: "explicit", reason: null },
     ]);
     expect(depEdges(db, "unknown")).toEqual([]);
@@ -76,14 +76,14 @@ describe("work item dependencies", () => {
 
   test("requires both items in the same project", () => {
     const { db, a } = setup();
-    const other = createInitiative(db, { name: "Other", repos: [{ directory: "/work/other" }] });
+    const other = createProduct(db, { name: "Other", repos: [{ directory: "/work/other" }] });
     if (!other.ok) throw new Error(other.error);
-    const d = createWorkItem(db, { initiativeID: other.initiative.id, title: "D" });
+    const d = createWorkItem(db, { productID: other.product.id, title: "D" });
     if (!d.ok) throw new Error(d.error);
 
     expect(addWorkItemDep(db, { itemID: a.id, blocksID: d.item.id })).toEqual({
       ok: false,
-      error: "os itens precisam pertencer à mesma iniciativa",
+      error: "os itens precisam pertencer ao mesmo produto",
     });
     expect(addWorkItemDep(db, { itemID: a.id, blocksID: "missing" }).ok).toBe(false);
   });

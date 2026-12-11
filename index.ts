@@ -28,7 +28,7 @@ import {
   type InjectMessage,
 } from "./src/inject.js";
 import { PLANS_NAMESPACE, deleteTool, doctorTool, getTool, linkTool, listTool, saveTool, updateTool } from "./plans.js";
-import { INITIATIVE_NAMESPACE, createInitiativeTool, getInitiativeTool, listInitiativeTool } from "./initiative.js";
+import { PRODUCT_NAMESPACE, createProductTool, getProductTool, listProductTool } from "./product.js";
 import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool } from "./work.js";
 import { MERGE_NAMESPACE, mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } from "./merge.js";
 import { registerAgents } from "./src/agents.js";
@@ -50,7 +50,7 @@ import {
   planProgress,
   rehomePlansForSession,
   requireStore,
-  resolveInitiative,
+  resolveProduct,
   savePlan,
   type Store,
 } from "./src/store.js";
@@ -102,12 +102,12 @@ export async function registerTools(ctx: Ctx) {
     editor.add({ ...deleteTool(ctx), options: { namespace: "plans" } });
     editor.add({ ...doctorTool(ctx), options: { namespace: "plans" } });
 
-    // Initiatives group the needs across repositories. The agent creates and
+    // Products group the needs across repositories. The agent creates and
     // lists them; renaming and the description stay in the panel.
-    editor.namespace(INITIATIVE_NAMESPACE);
-    editor.add({ ...listInitiativeTool(ctx), options: { namespace: "initiative", pinned: true } });
-    editor.add({ ...getInitiativeTool(ctx), options: { namespace: "initiative", pinned: true } });
-    editor.add({ ...createInitiativeTool(ctx), options: { namespace: "initiative", pinned: true } });
+    editor.namespace(PRODUCT_NAMESPACE);
+    editor.add({ ...listProductTool(ctx), options: { namespace: "product", pinned: true } });
+    editor.add({ ...getProductTool(ctx), options: { namespace: "product", pinned: true } });
+    editor.add({ ...createProductTool(ctx), options: { namespace: "product", pinned: true } });
 
     // Work items are the needs; plans are the how. A separate group keeps the
     // backlog tools out of the plan catalog budget.
@@ -216,7 +216,7 @@ async function registerCommand(ctx: Ctx) {
             sessionID,
             text: [
               tn(locale, "work.created", result.item.title),
-              tn(locale, "work.project", result.initiative.name),
+              tn(locale, "work.project", result.product.name),
               tn(locale, "work.id", result.item.id),
             ].join("\n"),
           });
@@ -270,15 +270,15 @@ async function registerPlanToolHook(ctx: Ctx) {
 
 /** The tail list for the session's project: open items and their plans. */
 function workItemsText(store: Store, directory: string): string | undefined {
-  const resolved = resolveInitiative(store.db, directory);
+  const resolved = resolveProduct(store.db, directory);
   if (!resolved) return undefined;
-  const items = listWorkItems(store.db, resolved.initiative.id);
+  const items = listWorkItems(store.db, resolved.product.id);
   const plans = new Map<string, NonNullable<ReturnType<typeof getPlanByWorkItem>>>();
   for (const item of items) {
     const plan = getPlanByWorkItem(store.db, item.id);
     if (plan) plans.set(item.id, plan);
   }
-  return renderWorkItemsContext(items, resolved.initiative.name, plans) || undefined;
+  return renderWorkItemsContext(items, resolved.product.name, plans) || undefined;
 }
 
 /**

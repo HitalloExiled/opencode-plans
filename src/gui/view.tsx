@@ -18,7 +18,7 @@ import { errorMessage } from "./errors";
 import { useT } from "./i18n";
 import { openPlansOverlay, requestWorkItem } from "./overlay-state";
 import { openSessionTab } from "./session-open";
-import { initiativeSelection } from "./initiative-selection";
+import { productSelection } from "./product-selection";
 import { bodyWithoutSteps } from "../plan-body";
 import { orderPlans, projectKeyOf, projectLabel as projectSectionName } from "./order";
 import { VIEW_INITIAL, ViewState } from "./state";
@@ -69,8 +69,8 @@ export function PlansView(props: { session: MountedSession }) {
   );
 }
 
-/** Item title and initiative, resolved once per work item id. */
-type PlanWorkItem = { title: string; initiativeID: string };
+/** Item title and product, resolved once per work item id. */
+type PlanWorkItem = { title: string; productID: string };
 
 /** `null` means the item is gone (or the query failed); the link is dropped. */
 const workItemCache = new Map<string, PlanWorkItem | null>();
@@ -147,7 +147,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
 
   const selectedPlan = createMemo(() => (selectedID() ? detail() : null));
 
-  // The plan stores the item id; the title and the initiative live in the item.
+  // The plan stores the item id; the title and the product live in the item.
   // Cached by id so reopening a plan does not query again.
   const [planWorkItem, setPlanWorkItem] = createSignal<PlanWorkItem | null>(null);
   const [workItemMissing, setWorkItemMissing] = createSignal(false);
@@ -176,7 +176,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
       .then((value) => {
         const detail = value as WorkItemDetail | null;
         const item = detail
-          ? { title: detail.item.title, initiativeID: detail.item.initiativeID }
+          ? { title: detail.item.title, productID: detail.item.productID }
           : null;
         workItemCache.set(id, item);
         if (!live) return;
@@ -191,9 +191,9 @@ export function PlansBody(props: { target: () => PlansTarget }) {
       });
   });
 
-  /** Deep link: select the item's initiative and open Work on that item. */
+  /** Deep link: select the item's product and open Work on that item. */
   const openWorkItem = (id: string, item: PlanWorkItem) => {
-    initiativeSelection(ctx).set({ id: item.initiativeID });
+    productSelection(ctx).set({ id: item.productID });
     requestWorkItem(id);
     openPlansOverlay("work");
   };

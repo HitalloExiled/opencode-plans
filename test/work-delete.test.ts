@@ -3,14 +3,14 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
-  createInitiative,
+  createProduct,
   createRun,
   createRunItem,
   createWorkItem,
-  deleteInitiative,
+  deleteProduct,
   deleteWorkItem,
   enqueueMerge,
-  getInitiative,
+  getProduct,
   getRun,
   getWorkItem,
   initSchema,
@@ -29,13 +29,13 @@ const open = (): Db => {
 
 function setup() {
   const db = open();
-  const initiative = createInitiative(db, {
+  const product = createProduct(db, {
     name: "App",
     repos: [{ directory: "/work/app" }],
   });
-  if (!initiative.ok) throw new Error(initiative.error);
+  if (!product.ok) throw new Error(product.error);
   const item = (title: string) => {
-    const created = createWorkItem(db, { initiativeID: initiative.initiative.id, title });
+    const created = createWorkItem(db, { productID: product.product.id, title });
     if (!created.ok) throw new Error(created.error);
     return created.item;
   };
@@ -50,7 +50,7 @@ function setup() {
     if (!saved.ok) throw new Error(saved.error);
     return saved.plan;
   };
-  return { db, initiativeID: initiative.initiative.id, item, plan };
+  return { db, productID: product.product.id, item, plan };
 }
 
 describe("deleteWorkItem", () => {
@@ -81,9 +81,9 @@ describe("deleteWorkItem", () => {
   });
 
   test("refuses an item that belongs to a run", () => {
-    const { db, initiativeID, item } = setup();
+    const { db, productID, item } = setup();
     const target = item("In a run");
-    const run = createRun(db, { initiativeID, baseRef: "main" });
+    const run = createRun(db, { productID, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
     createRunItem(db, { runID: run.run.id, workItemID: target.id });
 
@@ -92,9 +92,9 @@ describe("deleteWorkItem", () => {
   });
 });
 
-describe("deleteInitiative", () => {
+describe("deleteProduct", () => {
   test("cascades items, repos and runs; plans stay unlinked", () => {
-    const { db, initiativeID, item, plan } = setup();
+    const { db, productID, item, plan } = setup();
     const first = item("First");
     const second = item("Second");
     db.prepare("INSERT INTO work_item_deps (item_id, blocks_id, kind, created_at) VALUES (?, ?, 'explicit', 'now')").run(
@@ -105,29 +105,29 @@ describe("deleteInitiative", () => {
     setWorkItemStatus(db, { id: second.id, status: "dropped" });
     const saved = plan(first.id);
 
-    const run = createRun(db, { initiativeID, baseRef: "main" });
+    const run = createRun(db, { productID, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
     createRunItem(db, { runID: run.run.id, workItemID: first.id });
     enqueueMerge(db, { runID: run.run.id, workItemID: first.id });
     setRunStatus(db, { id: run.run.id, status: "cancelled" });
 
-    expect(deleteInitiative(db, initiativeID).ok).toBe(true);
-    expect(getInitiative(db, initiativeID)).toBeUndefined();
+    expect(deleteProduct(db, productID).ok).toBe(true);
+    expect(getProduct(db, productID)).toBeUndefined();
     expect(getWorkItem(db, first.id)).toBeUndefined();
     expect(getWorkItem(db, second.id)).toBeUndefined();
     expect(getRun(db, run.run.id)).toBeUndefined();
-    expect(db.prepare("SELECT COUNT(*) AS c FROM initiative_repos").get()).toEqual({ c: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS c FROM product_repos").get()).toEqual({ c: 0 });
     expect(db.prepare("SELECT COUNT(*) AS c FROM merge_queue").get()).toEqual({ c: 0 });
     const row = db.prepare("SELECT work_item_id FROM plans WHERE id = ?").get(saved.id) as { work_item_id: string | null };
     expect(row.work_item_id).toBeNull();
   });
 
   test("refuses while an active run exists", () => {
-    const { db, initiativeID } = setup();
-    const run = createRun(db, { initiativeID, baseRef: "main" });
+    const { db, productID } = setup();
+    const run = createRun(db, { productID, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
 
-    const result = deleteInitiative(db, initiativeID);
+    const result = deleteProduct(db, productID);
     expect(result.ok).toBe(false);
   });
 });

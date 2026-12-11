@@ -1,6 +1,6 @@
 /**
  * The overlay's open state and its screen. Module state so the titlebar
- * selector (Initiative | Work | Plans) and the modal share it: the selector
+ * selector (Product | Work | Plans) and the modal share it: the selector
  * opens the overlay directly on a screen, and switching it while the overlay
  * is open changes the body.
  */

@@ -1,15 +1,15 @@
 /**
  * The "Create/edit with AI" picker: choose the OpenCode project where the
- * planning session opens, then the session starts with the initiative context
+ * planning session opens, then the session starts with the product context
  * so the agent creates or edits the item. The chosen directory is only the
- * session location: it is never registered as a repository of the initiative
+ * session location: it is never registered as a repository of the product
  * or the item.
  */
 
 import { onMount } from "solid-js";
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { SHARED_CSS } from "opencode-shared/gui";
-import { type Initiative, type WorkItemDetail, type WorkMapEntry } from "./contract";
+import { type Product, type WorkItemDetail, type WorkMapEntry } from "./contract";
 import { DIALOG_SURFACE_CSS } from "./dialog-surface";
 import { useT } from "./i18n";
 import { ProjectPicker } from "./project-picker";
@@ -22,7 +22,7 @@ const CSS = workItemAiDialogCss;
 export type WorkItemAiDialogInput = {
   ctx: Context;
   server: ServerRef;
-  initiative: Initiative;
+  product: Product;
   map: readonly WorkMapEntry[];
   /** The item being edited, when editing an existing item. */
   item?: WorkItemDetail["item"] | undefined;
@@ -52,7 +52,7 @@ function WorkItemAiDialog(props: WorkItemAiDialogInput & { close: () => void }) 
     const sessionID = await openWorkItemSession({
       ctx: props.ctx,
       target: { server: props.server },
-      initiative: props.initiative,
+      product: props.product,
       map: props.map,
       item: props.item,
       t,
@@ -77,8 +77,8 @@ function WorkItemAiDialog(props: WorkItemAiDialogInput & { close: () => void }) 
           server={props.server}
           initial={
             props.action === "create"
-              ? repoForItem(props.initiative, null)?.directory
-              : repoForItem(props.initiative, props.item?.repoID ?? null)?.directory
+              ? repoForItem(props.product, null)?.directory
+              : repoForItem(props.product, props.item?.repoID ?? null)?.directory
           }
           confirmLabel={props.action === "create" ? t("work.ai.create.button") : t("work.ai.edit.button")}
           onConfirm={onConfirm}

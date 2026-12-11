@@ -18,7 +18,7 @@ process.env.PLANS_DB = join(temp(), "plans.db");
 const store = await import("../src/store");
 const {
   claimNextMerge,
-  createInitiative,
+  createProduct,
   createRun,
   createRunItem,
   createWorkItem,
@@ -53,16 +53,16 @@ const open = (): Db => {
 };
 
 function project(db: Db, directory: string, extra: string[] = []) {
-  const created = createInitiative(db, {
+  const created = createProduct(db, {
     name: "App",
     repos: [{ directory }, ...extra.map((entry) => ({ directory: entry }))],
   });
   if (!created.ok) throw new Error(created.error);
-  return created.initiative;
+  return created.product;
 }
 
-function item(db: Db, initiativeID: string, title: string, options: { repoID?: string; ready?: boolean } = {}) {
-  const created = createWorkItem(db, { initiativeID, title, repoID: options.repoID });
+function item(db: Db, productID: string, title: string, options: { repoID?: string; ready?: boolean } = {}) {
+  const created = createWorkItem(db, { productID, title, repoID: options.repoID });
   if (!created.ok) throw new Error(created.error);
   if (options.ready !== false) setWorkItemStatus(db, { id: created.item.id, status: "ready" });
   return created.item.id;
@@ -174,7 +174,7 @@ describe("preflightRun", () => {
     const app = project(db, dir);
     const id = item(db, app.id, "Build it");
     plan(db, id);
-    createRun(db, { initiativeID: app.id, baseRef: "main" });
+    createRun(db, { productID: app.id, baseRef: "main" });
 
     const result = await preflightRun(db, app.id, dir);
     expect(result.ok).toBe(false);
@@ -182,12 +182,12 @@ describe("preflightRun", () => {
     expect(result.blockers.map((entry) => entry.code)).toContain("active_run");
   });
 
-  test("an initiative without a repository blocks with a single clear code", async () => {
+  test("a product without a repository blocks with a single clear code", async () => {
     const db = open();
-    const created = createInitiative(db, { name: "No repos" });
+    const created = createProduct(db, { name: "No repos" });
     if (!created.ok) throw new Error(created.error);
 
-    const result = await preflightRun(db, created.initiative.id, "");
+    const result = await preflightRun(db, created.product.id, "");
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers).toEqual([{ code: "no_repo" }]);
@@ -219,7 +219,7 @@ describe("recoverRuns", () => {
     const db = open();
     const dir = repo();
     const app = project(db, dir);
-    const run = createRun(db, { initiativeID: app.id, baseRef: "main" });
+    const run = createRun(db, { productID: app.id, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
     const row = createRunItem(db, { runID: run.run.id, workItemID: "item-1" });
     if (!row.ok) throw new Error(row.error);
@@ -234,16 +234,16 @@ describe("recoverRuns", () => {
   });
 });
 
-describe("preflightRun without an initiative repository", () => {
+describe("preflightRun without a product repository", () => {
   test("derives the repository from the plan's project directory", async () => {
     const db = open();
     const dir = repo();
-    const created = createInitiative(db, { name: "No repos" });
+    const created = createProduct(db, { name: "No repos" });
     if (!created.ok) throw new Error(created.error);
-    const id = item(db, created.initiative.id, "Build it");
+    const id = item(db, created.product.id, "Build it");
     planAt(db, id, dir);
 
-    const result = await preflightRun(db, created.initiative.id, "");
+    const result = await preflightRun(db, created.product.id, "");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.repo).toBe(dir);
@@ -255,14 +255,14 @@ describe("preflightRun without an initiative repository", () => {
     const db = open();
     const first = repo();
     const second = repo();
-    const created = createInitiative(db, { name: "Two projects" });
+    const created = createProduct(db, { name: "Two projects" });
     if (!created.ok) throw new Error(created.error);
-    const a = item(db, created.initiative.id, "First");
-    const b = item(db, created.initiative.id, "Second");
+    const a = item(db, created.product.id, "First");
+    const b = item(db, created.product.id, "Second");
     planAt(db, a, first);
     planAt(db, b, second);
 
-    const result = await preflightRun(db, created.initiative.id, "");
+    const result = await preflightRun(db, created.product.id, "");
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.blockers.map((entry) => entry.code)).toContain("items_in_different_repos");

@@ -30,7 +30,7 @@ import {
   saveTool,
   updateTool,
 } from "../plans";
-import { INITIATIVE_NAMESPACE, createInitiativeTool, listInitiativeTool } from "../initiative";
+import { PRODUCT_NAMESPACE, createProductTool, listProductTool } from "../product";
 import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool } from "../work";
 import { MERGE_NAMESPACE, mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } from "../merge";
 
@@ -105,7 +105,7 @@ describe("routing rule", () => {
 
   test("tells agents that plugin tools stay allowed in Plan mode", () => {
     expect(PLANS_ROUTING_RULE).toContain("Plan mode's restriction is on file edits");
-    expect(PLANS_ROUTING_RULE).toContain("initiative.*, work.*, plans.* stay allowed");
+    expect(PLANS_ROUTING_RULE).toContain("product.*, work.*, plans.* stay allowed");
   });
 });
 
@@ -137,7 +137,7 @@ describe("plans-flow extension", () => {
     // plans.db from markdown; this block stays a clean slate otherwise and
     // only adds the tools the role keeps allowed.
     expect(planner).not.toContain("~/.opencode/plan");
-    expect(planner).toContain("Tools remain allowed in this role: initiative.*, work.*, plans.*");
+    expect(planner).toContain("Tools remain allowed in this role: product.*, work.*, plans.*");
     expect(plansFlowBlock("planner")).not.toContain("are scratch");
     expect(EXECUTOR_FLOW).toContain("plans.get");
     expect(EXECUTOR_FLOW).toContain("doing");
@@ -313,8 +313,8 @@ describe("catalog budget", () => {
     linkTool({} as never),
     deleteTool({} as never),
     doctorTool({} as never),
-    listInitiativeTool({} as never),
-    createInitiativeTool({} as never),
+    listProductTool({} as never),
+    createProductTool({} as never),
     listWorkTool({} as never),
     getWorkTool({} as never),
     saveWorkTool({} as never),
@@ -335,7 +335,7 @@ describe("catalog budget", () => {
 
   test("every tool and the namespace fit the budget", () => {
     expect(PLANS_NAMESPACE.description.length).toBeLessThanOrEqual(BUDGET);
-    expect(INITIATIVE_NAMESPACE.description.length).toBeLessThanOrEqual(BUDGET);
+    expect(PRODUCT_NAMESPACE.description.length).toBeLessThanOrEqual(BUDGET);
     expect(WORK_NAMESPACE.description.length).toBeLessThanOrEqual(BUDGET);
     expect(MERGE_NAMESPACE.description.length).toBeLessThanOrEqual(BUDGET);
     for (const tool of allTools()) {
@@ -359,7 +359,7 @@ describe("catalog budget", () => {
 
 const workItem = (id: string, status: WorkItemRow["status"], body = ""): WorkItemRow => ({
   id,
-  initiative_id: "p1",
+  product_id: "p1",
   repo_id: null,
   parent_id: null,
   title: `Need ${id}`,
@@ -383,7 +383,7 @@ describe("work items context", () => {
     expect(text.split("\n").filter((line) => line.startsWith("- [")).length).toBe(12);
     expect(text).not.toContain("secret body");
     expect(text).not.toContain("closed");
-    expect(text).toContain("initiative \"App\"");
+    expect(text).toContain("product \"App\"");
   });
 
   test("shows the plan status and progress of each item", () => {

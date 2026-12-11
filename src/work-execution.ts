@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import {
   activeExecutions,
   finishExecution,
-  getInitiative,
+  getProduct,
   plansDbPath,
   startExecution,
   workItemDeps,
@@ -39,18 +39,18 @@ export type BeginWorkResult =
   | { ok: true; mode: WorkMode; branch: string; directory: string; execution: ExecutionRow }
   | { ok: false; error: string; blocked?: boolean };
 
-function primaryRepo(db: Db, initiativeID: string): string {
-  const initiative = getInitiative(db, initiativeID);
-  return initiative?.repos.find((entry) => entry.primary)?.directory ?? initiative?.repos[0]?.directory ?? "";
+function primaryRepo(db: Db, productID: string): string {
+  const product = getProduct(db, productID);
+  return product?.repos.find((entry) => entry.primary)?.directory ?? product?.repos[0]?.directory ?? "";
 }
 
 /** A repository is busy while another execution or a run is in flight there. */
 export function isRepoBusy(db: Db, repo: string, exceptID?: string): boolean {
   if (activeExecutions(db, repo, exceptID).length > 0) return true;
   const runs = db
-    .prepare("SELECT initiative_id, repo FROM runs WHERE status IN ('running', 'interrupted')")
-    .all() as { initiative_id: string; repo: string | null }[];
-  return runs.some((run) => (run.repo ?? primaryRepo(db, run.initiative_id)) === repo);
+    .prepare("SELECT product_id, repo FROM runs WHERE status IN ('running', 'interrupted')")
+    .all() as { product_id: string; repo: string | null }[];
+  return runs.some((run) => (run.repo ?? primaryRepo(db, run.product_id)) === repo);
 }
 
 /** Uncommitted changes anywhere: solo must never mix with the user's work. */

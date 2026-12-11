@@ -1,13 +1,13 @@
 /**
  * "Create/edit with AI" action for a work item. Opens a planning session with
- * the initiative context so the agent creates the item (work.save) or edits
+ * the product context so the agent creates the item (work.save) or edits
  * it (work.update). The session runs in the project chosen in the picker; it
- * is never registered as a repository of the initiative or the item.
+ * is never registered as a repository of the product or the item.
  */
 
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import type { Location } from "@opencode/schema/location";
-import { PlansRpc, type Initiative, type WorkItemDetail, type WorkMapEntry } from "./contract";
+import { PlansRpc, type Product, type WorkItemDetail, type WorkMapEntry } from "./contract";
 import type { Translate } from "./execute";
 import { PAUSE_AGENT } from "../flow-rules.js";
 import { markSessionTitle, sessionMetadata, type SessionContext } from "../session-context.js";
@@ -21,7 +21,7 @@ export type WorkItemSessionTarget = {
 export async function openWorkItemSession(input: {
   ctx: Context;
   target: WorkItemSessionTarget;
-  initiative: Initiative;
+  product: Product;
   map: readonly WorkMapEntry[];
   /** The item being edited, when editing an existing item. */
   item?: WorkItemDetail["item"] | undefined;
@@ -31,14 +31,14 @@ export async function openWorkItemSession(input: {
   /** "create" or "edit" — picks the prompt and the session title. */
   action: "create" | "edit";
 }): Promise<string> {
-  const { ctx, target, initiative, map, item, t, directory, action } = input;
+  const { ctx, target, product, map, item, t, directory, action } = input;
 
   // The planner gets its contract from the persisted <plans-flow> message, so
   // the seed only carries the context and the save/update call.
   const context = workItemContext(
     {
       repo: directory,
-      initiative: { id: initiative.id, name: initiative.name, overview: initiative.overview },
+      product: { id: product.id, name: product.name, overview: product.overview },
       map,
       item:
         item &&
@@ -49,13 +49,13 @@ export async function openWorkItemSession(input: {
 
   let prompt: string;
   if (action === "create") {
-    prompt = t("work.ai.create.promptShort", initiative.id, context);
+    prompt = t("work.ai.create.promptShort", product.id, context);
   } else {
     if (!item) throw new Error(t("work.ai.error"));
     prompt = t("work.ai.edit.promptShort", item.title, item.id, context);
   }
 
-  // The repository, the initiative and the work map are per item: they belong
+  // The repository, the product and the work map are per item: they belong
   // in the seed (a user message), never in the persisted <plans-flow> role.
   const seed = `${context}\n\n${prompt}`;
 

@@ -5,14 +5,14 @@ import type { Translate } from "../src/gui/execute";
 const KEYS: Record<string, string> = {
   "work.plan.context.title": "## Context",
   "work.plan.context.repo": "Repository: {0}",
-  "work.plan.context.initiative": "Initiative: {0}",
+  "work.plan.context.product": "Product: {0}",
   "work.plan.context.overview": "Overview:",
   "work.plan.context.map": "Work map ({0} cards):",
   "work.ai.context.item": 'Item: "{0}" (id: {1})',
   "work.ai.context.status": "Status: {0}",
   "work.ai.context.blockedBy": "Blocked by: {0}",
   "work.ai.context.body": "Body:",
-  "work.ai.context.initiativeID": "Initiative ID: {0}",
+  "work.ai.context.productID": "Product ID: {0}",
   "work.ai.context.read": "The context may be stale; check the repository.",
   "work.detail.noBody": "No description yet.",
   "work.map.blockedBy": "blocked by",
@@ -25,7 +25,7 @@ const t: Translate = (key, ...args) => {
   return out;
 };
 
-const initiative = { id: "init-1", name: "Todo List", overview: "# What\n\nA todo app." };
+const product = { id: "init-1", name: "Todo List", overview: "# What\n\nA todo app." };
 const map = [
   { id: "a", title: "Base", status: "done" as const, blockedBy: [] },
   {
@@ -37,12 +37,12 @@ const map = [
 ];
 
 describe("workItemContext", () => {
-  test("create: carries the initiative id, not an item", () => {
-    const out = workItemContext({ repo: "/work/app", initiative, map }, t);
+  test("create: carries the product id, not an item", () => {
+    const out = workItemContext({ repo: "/work/app", product, map }, t);
     expect(out).toContain("## Context");
     expect(out).toContain("Repository: /work/app");
-    expect(out).toContain("Initiative: Todo List");
-    expect(out).toContain("Initiative ID: init-1");
+    expect(out).toContain("Product: Todo List");
+    expect(out).toContain("Product ID: init-1");
     expect(out).toContain("Work map (2 cards):");
     expect(out).toContain("The context may be stale");
     expect(out).not.toContain("Item:");
@@ -54,7 +54,7 @@ describe("workItemContext", () => {
     const out = workItemContext(
       {
         repo: "/work/app",
-        initiative,
+        product,
         map,
         item: {
           id: "b",
@@ -71,14 +71,14 @@ describe("workItemContext", () => {
     expect(out).toContain("Blocked by: Base");
     expect(out).toContain("Body:");
     expect(out).toContain("Build search.");
-    expect(out).not.toContain("Initiative ID:");
+    expect(out).not.toContain("Product ID:");
   });
 
   test("edit: skips empty body and blockers instead of printing placeholders", () => {
     const out = workItemContext(
       {
         repo: "/work/app",
-        initiative: { id: "init-1", name: "Empty", overview: undefined },
+        product: { id: "init-1", name: "Empty", overview: undefined },
         map: [],
         item: { id: "c", title: "C", status: "backlog" as const, blockedBy: [], body: "" },
       },

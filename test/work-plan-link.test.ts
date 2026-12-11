@@ -4,7 +4,7 @@ const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
   addWorkItemDep,
-  createInitiative,
+  createProduct,
   createWorkItem,
   getPlan,
   getPlanByWorkItem,
@@ -25,9 +25,9 @@ const open = (): Db => {
 
 function setup() {
   const db = open();
-  const project = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
+  const project = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
   if (!project.ok) throw new Error(project.error);
-  const item = createWorkItem(db, { initiativeID: project.initiative.id, title: "Need" });
+  const item = createWorkItem(db, { productID: project.product.id, title: "Need" });
   if (!item.ok) throw new Error(item.error);
   return { db, item: item.item };
 }
@@ -194,11 +194,11 @@ describe("plan <-> work item link", () => {
 describe("planning gate: pending dependencies", () => {
   function setupWithDep() {
     const db = open();
-    const project = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    const project = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
     if (!project.ok) throw new Error(project.error);
-    const dep = createWorkItem(db, { initiativeID: project.initiative.id, title: "Dep" });
+    const dep = createWorkItem(db, { productID: project.product.id, title: "Dep" });
     if (!dep.ok) throw new Error(dep.error);
-    const item = createWorkItem(db, { initiativeID: project.initiative.id, title: "Item" });
+    const item = createWorkItem(db, { productID: project.product.id, title: "Item" });
     if (!item.ok) throw new Error(item.error);
     const added = addWorkItemDep(db, { itemID: item.item.id, blocksID: dep.item.id });
     if (!added.ok) throw new Error(added.error);

@@ -5,7 +5,7 @@ const { DatabaseSync } = (await import("node:sqlite")) as any;
 import {
   claimNextManualMerge,
   closeWorkItemForMerge,
-  createInitiative,
+  createProduct,
   createRun,
   createRunItem,
   createWorkItem,
@@ -30,10 +30,10 @@ const open = (): Db => {
 
 function setup() {
   const db = open();
-  const initiative = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
-  if (!initiative.ok) throw new Error(initiative.error);
+  const product = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
+  if (!product.ok) throw new Error(product.error);
   const item = (title: string) => {
-    const created = createWorkItem(db, { initiativeID: initiative.initiative.id, title });
+    const created = createWorkItem(db, { productID: product.product.id, title });
     if (!created.ok) throw new Error(created.error);
     return created.item;
   };
@@ -141,10 +141,10 @@ describe("the merge owns the closure", () => {
     const target = item("In a run");
     const saved = plan("Adopted plan");
     setPlanWorkItem(db, { id: saved.id, workItemID: target.id });
-    const row = db.prepare("SELECT initiative_id FROM work_items WHERE id = ?").get(target.id) as {
-      initiative_id: string;
+    const row = db.prepare("SELECT product_id FROM work_items WHERE id = ?").get(target.id) as {
+      product_id: string;
     };
-    const run = createRun(db, { initiativeID: row.initiative_id, baseRef: "main" });
+    const run = createRun(db, { productID: row.product_id, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
     createRunItem(db, { runID: run.run.id, workItemID: target.id });
 

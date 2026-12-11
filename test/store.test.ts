@@ -12,7 +12,7 @@ const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
   countPlans,
-  createInitiative,
+  createProduct,
   createRun,
   createRunItem,
   deletePlan,
@@ -543,9 +543,9 @@ describe("rehomePlansForSession", () => {
     const created = savePlan(db, { ...base, body: "# Plan\n" });
     if (!created.ok) throw new Error(created.error);
 
-    const initiative = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
-    if (!initiative.ok) throw new Error(initiative.error);
-    const run = createRun(db, { initiativeID: initiative.initiative.id, baseRef: "main" });
+    const product = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    if (!product.ok) throw new Error(product.error);
+    const run = createRun(db, { productID: product.product.id, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
     const item = createRunItem(db, { runID: run.run.id, workItemID: "item-1", planID: created.plan.id });
     if (!item.ok) throw new Error(item.error);
@@ -585,9 +585,9 @@ describe("savePlan re-stamps the project", () => {
     const created = savePlan(db, { ...base, body: "# Plan\n" });
     if (!created.ok) throw new Error(created.error);
 
-    const initiative = createInitiative(db, { name: "App", repos: [{ directory: "/work/app" }] });
-    if (!initiative.ok) throw new Error(initiative.error);
-    const run = createRun(db, { initiativeID: initiative.initiative.id, baseRef: "main" });
+    const product = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    if (!product.ok) throw new Error(product.error);
+    const run = createRun(db, { productID: product.product.id, baseRef: "main" });
     if (!run.ok) throw new Error(run.error);
     createRunItem(db, { runID: run.run.id, workItemID: "item-1", planID: created.plan.id });
 
