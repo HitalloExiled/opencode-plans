@@ -6,6 +6,12 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  border-radius: 6px;
+
+  &:focus-visible {
+    outline: 2px solid var(--v2-border-border-focus);
+    outline-offset: 2px;
+  }
 }
 
 .project-picker-row {
@@ -23,9 +29,20 @@
     background-image: linear-gradient(var(--v2-overlay-simple-overlay-hover), var(--v2-overlay-simple-overlay-hover));
   }
 
+  /* Keyboard cursor (aria-activedescendant target): a soft highlight, distinct
+     from the committed selection below. */
+  &.is-active:not(.is-selected) {
+    background-image: linear-gradient(var(--v2-overlay-simple-overlay-hover), var(--v2-overlay-simple-overlay-hover));
+  }
+
   &.is-selected {
     border-color: var(--v2-border-border-focus);
   }
+}
+
+/* Live region for the confirmed selection; always present so aria-live fires. */
+.project-picker-selected {
+  min-height: 14px;
 }
 
 .project-picker-row-name {

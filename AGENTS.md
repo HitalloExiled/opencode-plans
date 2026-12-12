@@ -315,15 +315,27 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 - **`plans.link`** adopts a saved plan into an item (`workItemID: null`
   unlinks), enforcing one plan per item exactly like `savePlan`. It is the way
   back for a plan created before its item existed.
-- **Two overlay screens**: **Trabalho | Planos**, opened by the
-  location-menu entries ("Produtos" → the work screen, "Planos" → the plans
-  screen) and shared through `overlay-state.ts`. The work screen lists every
-  product and is the only creation entry point; the cards carry
-  edit (name/description) and delete. Work is scoped to one product with a
-  selector; **New item** opens `work-item-dialog.tsx` (title + need) and the
+- **Two overlay screens**: **Products | Plans** (`menu.product` /
+  `menu.plans`), opened by the location-menu entries and shared through
+  `overlay-state.ts`. The overlay is scoped to one product: a selector (the
+  product menu) and **New product** sit above a real tablist (Itens | Visão
+  geral | Configurações; EN: Items | Overview | Settings). Product edit
+  (name/description) and delete live in Configurações — there are no product
+  cards. **New product** opens `product-dialog.tsx` from two entries: the
+  toolbar button (`work.tsx`) and the empty-state prompt (the overlay opens
+  the dialog once when there are zero products, then lands on Configurações).
+  Work items: **New item** opens `work-item-dialog.tsx` (title + need) and the
   item may have no repository (`saveWorkItem({ productID })`), with the plan
   picker associating one. There is no Manage product: repositories are born
   from the plan picker or the first item captured in a directory.
+- **Known limitation (accepted 2026-12-12)**: work item and plan cards are
+  `role="button"` containers (`tabIndex=0`) that hold a nested action button
+  (the item's primary action; the plan card's Execute/Pause). The card opens
+  the detail; the nested button acts and stops propagation; the card's keydown
+  ignores events originating inside it. Screen readers announce the nesting —
+  accepted because both cards keep the approved design; only invisible a11y
+  attributes were added (`aria-pressed` on the view toggles, `role="progressbar"`
+  on the progress bars).
 - **Deletion**: `deleteWorkItem` removes deps, unparents children and unlinks
   the plan (kept); an item referenced by a run is refused. `deleteProduct`
   cascades items/deps/repos/runs, unlinks plans and is refused while a run is

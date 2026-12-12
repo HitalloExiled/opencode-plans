@@ -75,10 +75,10 @@ function WorkItemDialog(props: WorkItemDialogInput & { close: () => void }) {
           placeholder={t("work.newItem.placeholder")}
         />
 
-        <span class="work-item-dialog-hint">{t("work.detail.body")}</span>
+        <label class="work-item-dialog-hint" for="work-item-dialog-body">{t("work.detail.body")}</label>
         <textarea
+          id="work-item-dialog-body"
           value={body()}
-          aria-label={t("work.detail.body")}
           placeholder={t("work.detail.bodyHint")}
           onInput={(event) => setBody(event.currentTarget.value)}
         />

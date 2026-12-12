@@ -9,7 +9,7 @@
 
 import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show } from "solid-js";
 import { usePanel, usePlugin } from "@opencode/plugin/gui";
-import type { MountedSession, ServerRef } from "@opencode/plugin/gui";
+import type { MountedSession, ServerRef, UiMenuEntry } from "@opencode/plugin/gui";
 import { SHARED_CSS, MultiSelect, ScrollNav, createScrollNav, EmptyState, ErrorBanner, LoadingRow, StatusChip, type ChipTone } from "opencode-shared/gui";
 import { PlansRpc } from "./contract";
 import { executionFor, planTarget, sessionTarget } from "./execution";
@@ -507,6 +507,21 @@ export function PlansBody(props: { target: () => PlansTarget }) {
     setDetail(null);
   };
 
+  // C5: opening a detail moves focus to its title (select() only set the
+  // signals, so focus stayed on the card that was clicked).
+  let planTitleRef: HTMLDivElement | undefined;
+  let focusedPlanId: string | undefined;
+  createEffect(() => {
+    const current = selectedPlan();
+    if (!current) {
+      focusedPlanId = undefined;
+      return;
+    }
+    if (current.id === focusedPlanId) return;
+    focusedPlanId = current.id;
+    queueMicrotask(() => planTitleRef?.focus());
+  });
+
   const showError = (title: string, cause: unknown) => {
     const message = errorMessage(cause);
     setError(message);
@@ -849,7 +864,14 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                         </button>
                       </ctx.ui.Tooltip>
                     </Show>
-                    <div class="plan-progress">
+                    <div
+                      class="plan-progress"
+                      role="progressbar"
+                      aria-valuenow={donePercent(plan)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={progressLabel(plan)}
+                    >
                       <div class="plan-progress-done" style={{ width: `${donePercent(plan)}%` }} />
                       <div class="plan-progress-doing" style={{ width: `${doingPercent(plan)}%` }} />
                     </div>
@@ -941,6 +963,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                 type="button"
                 class="plans-toggle"
                 classList={{ "is-active": scopeFilter() === "session" }}
+                aria-pressed={scopeFilter() === "session"}
                 onClick={() => setScopeFilter("session")}
               >
                 {t("scope.session")}
@@ -949,6 +972,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                 type="button"
                 class="plans-toggle"
                 classList={{ "is-active": scopeFilter() === "project" }}
+                aria-pressed={scopeFilter() === "project"}
                 onClick={() => setScopeFilter("project")}
               >
                 {t("scope.project")}
@@ -960,6 +984,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
               type="button"
               class="plans-toggle"
               classList={{ "is-active": statusFilter() === "active" }}
+              aria-pressed={statusFilter() === "active"}
               onClick={() => setStatusFilter("active")}
             >
               {t("filter.active")}
@@ -968,6 +993,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
               type="button"
               class="plans-toggle"
               classList={{ "is-active": statusFilter() === "done" }}
+              aria-pressed={statusFilter() === "done"}
               onClick={() => setStatusFilter("done")}
             >
               {t("filter.done")}
@@ -976,6 +1002,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
               type="button"
               class="plans-toggle"
               classList={{ "is-active": statusFilter() === "all" }}
+              aria-pressed={statusFilter() === "all"}
               onClick={() => setStatusFilter("all")}
             >
               {t("filter.all")}
@@ -1037,14 +1064,51 @@ export function PlansBody(props: { target: () => PlansTarget }) {
           when={selectedPlan()}
           fallback={<LoadingRow label={t("loading")} />}
         >
-          {(plan) => (
+          {(plan) => {
+            const menuItems: UiMenuEntry[] = [];
+            if (plan().status === "active" || plan().status === "running") {
+              menuItems.push(
+                {
+                  label: t("markDone"),
+                  icon: "circle-check",
+                  disabled: saving(),
+                  onSelect: () => void changeStatus("done"),
+                },
+                {
+                  label: t("archive"),
+                  icon: "outline-hexagonal-warning",
+                  disabled: saving(),
+                  onSelect: () => void changeStatus("archived"),
+                },
+              );
+            } else {
+              menuItems.push({
+                label: t("reopen"),
+                icon: "arrow-undo-down",
+                disabled: saving(),
+                onSelect: () => void changeStatus("active"),
+              });
+            }
+            if (canMove(plan())) {
+              menuItems.push({
+                label: t("moveToSession"),
+                disabled: saving(),
+                onSelect: () => void moveCurrent(),
+              });
+            }
+            menuItems.push(
+              { type: "separator" },
+              { label: t("editPlan"), icon: "edit", onSelect: () => openEditPlan(plan()) },
+              { label: t("remove"), icon: "trash", disabled: saving(), onSelect: () => void removeCurrent() },
+            );
+            return (
             <div class="plan-detail">
             <button type="button" class="plan-back" onClick={back}>
               ← {t("back")}
             </button>
 
             <div class="plan-detail-head">
-              <div class="plan-detail-title">{plan().title}</div>
+              <div class="plan-detail-title" tabIndex={-1} ref={planTitleRef}>{plan().title}</div>
               <StatusChip tone={statusTone(plan().status)} label={t(`status.${plan().status}`)} />
             </div>
 
@@ -1116,7 +1180,14 @@ export function PlansBody(props: { target: () => PlansTarget }) {
             </div>
 
             <div class="plan-progress-row">
-              <div class="plan-progress">
+              <div
+                class="plan-progress"
+                role="progressbar"
+                aria-valuenow={donePercent(plan())}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={progressLabel(plan())}
+              >
                 <div class="plan-progress-done" style={{ width: `${donePercent(plan())}%` }} />
                 <div class="plan-progress-doing" style={{ width: `${doingPercent(plan())}%` }} />
               </div>
@@ -1127,7 +1198,7 @@ export function PlansBody(props: { target: () => PlansTarget }) {
               <Show when={plan().status === "active" || plan().status === "running"}>
                 <ctx.ui.Button
                   size="small"
-                  variant="ghost"
+                  variant="contrast"
                   class={isExecuting(plan()) ? "plan-run-pause" : "play-icon"}
                   icon={isExecuting(plan()) ? undefined : "fill-triangle-down"}
                   disabled={runDisabled(plan())}
@@ -1139,65 +1210,8 @@ export function PlansBody(props: { target: () => PlansTarget }) {
                   {isExecuting(plan()) ? t("pause") : t("execute")}
                 </ctx.ui.Button>
               </Show>
-              <Show when={plan().status === "active" || plan().status === "running"}>
-                <ctx.ui.Button
-                  size="small"
-                  variant="contrast"
-                  icon="circle-check"
-                  busy={saving()}
-                  onClick={() => void changeStatus("done")}
-                >
-                  {t("markDone")}
-                </ctx.ui.Button>
-                <ctx.ui.Button
-                  size="small"
-                  variant="ghost"
-                  icon="outline-hexagonal-warning"
-                  disabled={saving()}
-                  onClick={() => void changeStatus("archived")}
-                >
-                  {t("archive")}
-                </ctx.ui.Button>
-              </Show>
-              <Show when={plan().status !== "active"}>
-                <ctx.ui.Button
-                  size="small"
-                  variant="ghost"
-                  icon="arrow-undo-down"
-                  disabled={saving()}
-                  onClick={() => void changeStatus("active")}
-                >
-                  {t("reopen")}
-                </ctx.ui.Button>
-              </Show>
-              <Show when={canMove(plan())}>
-                <ctx.ui.Button
-                  size="small"
-                  variant="ghost"
-                  disabled={saving()}
-                  onClick={() => void moveCurrent()}
-                >
-                  {t("moveToSession")}
-                </ctx.ui.Button>
-              </Show>
               <div class="plan-actions-end">
-                <ctx.ui.Button
-                  size="small"
-                  variant="ghost"
-                  icon="edit"
-                  onClick={() => openEditPlan(plan())}
-                >
-                  {t("editPlan")}
-                </ctx.ui.Button>
-                <ctx.ui.Button
-                  size="small"
-                  variant="ghost-muted"
-                  icon="trash"
-                  disabled={saving()}
-                  onClick={() => void removeCurrent()}
-                >
-                  {t("remove")}
-                </ctx.ui.Button>
+                <ctx.ui.Menu label={t("detail.more")} items={menuItems} />
               </div>
             </div>
 
@@ -1274,7 +1288,8 @@ export function PlansBody(props: { target: () => PlansTarget }) {
               </div>
             </div>
           </div>
-        )}
+            );
+          }}
         </Show>
       </Show>
 

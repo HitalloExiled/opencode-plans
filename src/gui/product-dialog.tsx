@@ -1,6 +1,6 @@
 /**
  * Create a product: name plus an optional description. Editing lives on the
- * Work detail (Itens | Visão geral | Ajustes); the repositories are born from
+ * Work detail (Itens | Visão geral | Configurações); the repositories are born from
  * the Plan picker.
  */
 

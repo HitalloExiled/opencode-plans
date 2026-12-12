@@ -2,8 +2,9 @@
  * The dependency graph: dependencies on the left, the items that wait for
  * them on the right, and every arrow drawn left to right (A → B: B waits for
  * A). Drag from the earlier item's + handle to the later one to add a
- * dependency; click a solid edge to remove it. Implicit edges (shared
- * footprint) are dashed and read-only.
+ * dependency (or focus the handle, press Enter, then press Enter on the
+ * target node); click or press Enter on a solid edge to remove it. Implicit
+ * edges (shared footprint) are dashed and read-only.
  */
 
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
@@ -62,6 +63,9 @@ export function WorkGraph(props: {
   const [panning, setPanning] = createSignal(false);
   const [hovered, setHovered] = createSignal<string | null>(null);
   const [linkInvalid, setLinkInvalid] = createSignal(false);
+  /** Keyboard link mode: the id of the node whose "+" handle started it. */
+  const [keyboardLink, setKeyboardLink] = createSignal<string | null>(null);
+  const [announcement, setAnnouncement] = createSignal("");
   let container: HTMLDivElement | undefined;
 
   createEffect(() => {
@@ -156,6 +160,33 @@ export function WorkGraph(props: {
     return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
   };
 
+  /** Adds a dependency (from blocks target); shared by the drag and the keyboard path. */
+  const addDep = (from: string, target: string) => {
+    const edges = graph()?.edges ?? [];
+    if (wouldCreateCycle(edges, target, from)) {
+      fail(
+        t("work.graph.addError"),
+        t("work.graph.cycle", nodeTitle(from), nodeTitle(target)),
+      );
+      return;
+    }
+    void props.server.client
+      .rpc(PlansRpc)
+      .addWorkItemDep({ itemID: target, blocksID: from })
+      .then((result) => {
+        if (!result.ok) {
+          fail(t("work.graph.addError"), result.error);
+          return;
+        }
+        setAnnouncement(t("work.graph.linkAdded", nodeTitle(target), nodeTitle(from)));
+        void props.server.client
+          .rpc(PlansRpc)
+          .getWorkGraph({ productID: props.productID! })
+          .then((value) => setGraph(value as WorkGraph));
+      })
+      .catch((cause: unknown) => fail(t("work.graph.addError"), errorMessage(cause)));
+  };
+
   const moveLink = (event: PointerEvent) => {
     const current = linking();
     if (!current || !container) return;
@@ -182,28 +213,7 @@ export function WorkGraph(props: {
     if (!target || target === current.from) return;
     // Drag runs from the earlier item to the later one: the drop takes the
     // dependency on the earlier item.
-    const edges = graph()?.edges ?? [];
-    if (wouldCreateCycle(edges, target, current.from)) {
-      fail(
-        t("work.graph.addError"),
-        t("work.graph.cycle", nodeTitle(current.from), nodeTitle(target)),
-      );
-      return;
-    }
-    void props.server.client
-      .rpc(PlansRpc)
-      .addWorkItemDep({ itemID: target, blocksID: current.from })
-      .then((result) => {
-        if (!result.ok) {
-          fail(t("work.graph.addError"), result.error);
-          return;
-        }
-        void props.server.client
-          .rpc(PlansRpc)
-          .getWorkGraph({ productID: props.productID! })
-          .then((value) => setGraph(value as WorkGraph));
-      })
-      .catch((cause: unknown) => fail(t("work.graph.addError"), errorMessage(cause)));
+    addDep(current.from, target);
   };
 
   const startLink = (event: PointerEvent, nodeID: string) => {
@@ -211,6 +221,7 @@ export function WorkGraph(props: {
     event.stopPropagation();
     const placement = placements().get(nodeID);
     if (!placement) return;
+    setKeyboardLink(null);
     setLinkInvalid(false);
     setLinking({
       from: nodeID,
@@ -270,6 +281,12 @@ export function WorkGraph(props: {
     if (graph() && container) fit();
   });
 
+  // A graph reload can drop the node the keyboard link started from.
+  createEffect(() => {
+    const link = keyboardLink();
+    if (link !== null && !placements().get(link)) setKeyboardLink(null);
+  });
+
   let panStart: { x: number; y: number; tx: number; ty: number } | null = null;
   const onPointerDown = (event: PointerEvent) => {
     if ((event.target as Element | null)?.closest("[data-item-id]")) return;
@@ -313,6 +330,7 @@ export function WorkGraph(props: {
                 <ErrorBanner message={t("work.graph.cycleBanner")} />
               </Show>
               <div class="work-graph">
+                <div class="work-sr-only" role="status" aria-live="polite">{announcement()}</div>
                 <div class="work-graph-header">
                   <span class="work-graph-hint">{t("work.graph.hint")}</span>
                   <div class="work-graph-controls">
@@ -434,7 +452,20 @@ export function WorkGraph(props: {
                                     </Show>
                                   </path>
                                   <Show when={edge.kind === "explicit"}>
-                                    <path class="work-graph-hit" d={value()} onClick={() => void removeEdge(edge)}>
+                                    <path
+                                      class="work-graph-hit"
+                                      d={value()}
+                                      tabIndex={0}
+                                      role="button"
+                                      aria-label={t("work.graph.removeEdge", nodeTitle(edge.itemID), nodeTitle(edge.blocksID))}
+                                      onClick={() => void removeEdge(edge)}
+                                      onKeyDown={(event) => {
+                                        if (event.key === "Enter" || event.key === " ") {
+                                          event.preventDefault();
+                                          void removeEdge(edge);
+                                        }
+                                      }}
+                                    >
                                       <title>{t("work.graph.removeHint")}</title>
                                     </path>
                                   </Show>
@@ -493,15 +524,34 @@ export function WorkGraph(props: {
                           {(placement) => (
                             <div
                               class="work-graph-node"
-                              classList={{ "is-active": hovered() === node.id }}
+                              classList={{ "is-active": hovered() === node.id, "is-linking": keyboardLink() === node.id }}
                               data-item-id={node.id}
                               style={{ left: `${placement().x}px`, top: `${placement().y}px` }}
                               role="button"
                               tabIndex={0}
                               onPointerEnter={() => setHovered(node.id)}
                               onPointerLeave={() => setHovered(null)}
-                              onClick={() => props.onOpen(node.id)}
+                              onClick={() => {
+                                setKeyboardLink(null);
+                                props.onOpen(node.id);
+                              }}
                               onKeyDown={(event) => {
+                                const link = keyboardLink();
+                                if (link !== null) {
+                                  if (event.key === "Enter" || event.key === " ") {
+                                    event.preventDefault();
+                                    setKeyboardLink(null);
+                                    if (link === node.id) setAnnouncement(t("work.graph.linkCancelled"));
+                                    else addDep(link, node.id);
+                                    return;
+                                  }
+                                  if (event.key === "Escape") {
+                                    event.preventDefault();
+                                    setKeyboardLink(null);
+                                    setAnnouncement(t("work.graph.linkCancelled"));
+                                  }
+                                  return;
+                                }
                                 if (event.key === "Enter" || event.key === " ") {
                                   event.preventDefault();
                                   props.onOpen(node.id);
@@ -532,7 +582,14 @@ export function WorkGraph(props: {
                                 <Show when={node.plan}>
                                   {(plan) => (
                                     <span class="work-card-progress work-graph-progress">
-                                      <span class="work-progress">
+                                      <span
+                                        class="work-progress"
+                                        role="progressbar"
+                                        aria-valuenow={plan().total === 0 ? 0 : Math.round((plan().done / plan().total) * 100)}
+                                        aria-valuemin={0}
+                                        aria-valuemax={100}
+                                        aria-label={t("work.progress", plan().done, plan().total)}
+                                      >
                                         <span
                                           class="work-progress-done"
                                           style={{
@@ -549,10 +606,32 @@ export function WorkGraph(props: {
                               </span>
                               <span
                                 class="work-graph-handle"
-                                classList={{ "is-active": hovered() === node.id }}
+                                classList={{ "is-active": hovered() === node.id, "is-linking": keyboardLink() === node.id }}
                                 role="button"
+                                tabIndex={0}
+                                aria-pressed={keyboardLink() === node.id}
                                 aria-label={t("work.graph.handle", node.title)}
                                 onPointerDown={(event) => startLink(event, node.id)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter" || event.key === " ") {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    if (keyboardLink() === node.id) {
+                                      setKeyboardLink(null);
+                                      setAnnouncement(t("work.graph.linkCancelled"));
+                                    } else {
+                                      setKeyboardLink(node.id);
+                                      setAnnouncement(t("work.graph.linkStarted", node.title));
+                                    }
+                                  } else if (event.key === "Escape") {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    if (keyboardLink() !== null) {
+                                      setKeyboardLink(null);
+                                      setAnnouncement(t("work.graph.linkCancelled"));
+                                    }
+                                  }
+                                }}
                               >
                                 +
                               </span>

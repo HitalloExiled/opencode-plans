@@ -12,6 +12,7 @@ import { hostname } from "node:os";
 import {
   PlansRpc,
   WORK_STATUS_ORDER,
+  type ModelRef,
   type Plan,
   type PlanResult,
   type Product,
@@ -850,7 +851,13 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       }
       const stored = parseStoredModel(await ctx.storage.get(DEFAULT_MODEL_KEY));
       const resolved = await resolveSessionModel(ctx);
-      return { ok: true, model: stored, resolved };
+      // JSON-clean output: the runtime's codec rejects optional keys present
+      // with undefined values (notes #267), so omit them instead of sending
+      // `model: undefined`.
+      const result: { ok: boolean; model?: ModelRef; resolved?: ModelRef } = { ok: true };
+      if (stored) result.model = stored;
+      if (resolved) result.resolved = resolved;
+      return result;
     },
 
   };

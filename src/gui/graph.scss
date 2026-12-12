@@ -70,6 +70,12 @@
   stroke-width: 14;
   pointer-events: stroke;
   cursor: pointer;
+
+  &:focus-visible {
+    stroke: var(--v2-border-border-focus);
+    stroke-opacity: 0.55;
+    outline: none;
+  }
 }
 
 .work-graph-arrow {
@@ -108,6 +114,13 @@
 
   &.is-active {
     border-color: var(--v2-border-border-focus);
+  }
+
+  // Keyboard link mode: the source node stays ringed while a target is chosen.
+  &.is-linking {
+    border-color: var(--v2-border-border-focus);
+    outline: 2px solid var(--v2-border-border-focus);
+    outline-offset: 2px;
   }
 }
 
@@ -166,6 +179,16 @@
 
   &.is-active {
     border-color: var(--v2-border-border-focus);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--v2-border-border-focus);
+    outline-offset: 1px;
+  }
+
+  &.is-linking {
+    border-color: var(--v2-border-border-focus);
+    color: var(--v2-text-text-base);
   }
 }
 

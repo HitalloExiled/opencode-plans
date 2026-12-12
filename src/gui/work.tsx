@@ -1,12 +1,15 @@
 /**
- * Work — the global surface (overlay): the user's work items across products.
+ * Work — the Products overlay screen: one product's items, overview and
+ * settings.
  *
- * Work items are global because a product spans sessions and workspaces; the
- * session side panel owns plans. The overlay offers Work and Plans (Global ->
- * Work -> Plan and Global -> Plan); a plan is also reached from its item.
+ * Work items span sessions and workspaces because a product does; the session
+ * side panel owns plans. The overlay offers Products and Plans (location menu
+ * -> Products and location menu -> Plans); a plan is also reached from its
+ * item.
  */
 
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { Schema } from "effect";
 import { usePlugin } from "@opencode/plugin/gui";
 import type { ServerRef } from "@opencode/plugin/gui";
 import {
@@ -55,15 +58,36 @@ export type WorkViewMode = "list" | "board" | "graph";
 const [viewMode, setViewMode] = createSignal<WorkViewMode>("list");
 export const workView = viewMode;
 
-/** Itens | Visão geral | Ajustes: the product detail, one screen at a time. */
+/** Itens | Visão geral | Configurações: the product detail, one screen at a time. */
 export type WorkTab = "items" | "overview" | "settings";
-/** Items is the base screen; the header toggles switch to the other two. */
-const WORK_TABS: readonly WorkTab[] = ["overview", "settings"];
+/** A real tablist: all three screens are tabs; the active one is always visible. */
+const WORK_TABS: readonly WorkTab[] = ["items", "overview", "settings"];
+/** Each tab's icon — the session-tab design pairs an icon with the label. */
+const WORK_TAB_ICON = { items: "checklist", overview: "workspace", settings: "settings-gear" } as const;
 const [workTab, setWorkTab] = createSignal<WorkTab>("items");
+
+/** A tab requested programmatically (product creation); the restore effect honors it. */
+let requestedTab: WorkTab | null = null;
 
 /** Opens the detail on a tab; the launcher uses it after creating a product. */
 export const openWorkTab = (tab: WorkTab): void => {
+  requestedTab = tab;
   setWorkTab(tab);
+};
+
+/** Tablist keyboard: arrows move and select (automatic activation), Home/End jump. */
+const onTabKeyDown = (event: KeyboardEvent, entry: WorkTab): void => {
+  const index = WORK_TABS.indexOf(entry);
+  let next: number;
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % WORK_TABS.length;
+  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + WORK_TABS.length) % WORK_TABS.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = WORK_TABS.length - 1;
+  else return;
+  event.preventDefault();
+  const tab = WORK_TABS[next]!;
+  setWorkTab(tab);
+  document.getElementById(`work-tab-${tab}`)?.focus();
 };
 
 export const workWideMode = (): boolean => workTab() === "items" && viewMode() !== "list";
@@ -107,8 +131,6 @@ const duration = (start?: string, end?: string): string => {
   return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
 };
 
-/** The overlay switch: Trabalho | Planos (Global -> Work and Global -> Plan). */
-
 const statusLabelKey = (status: WorkItemStatus) => `work.status.${status}`;
 
 const planTone = (status: PlanSummary["status"]): ChipTone =>
@@ -130,7 +152,7 @@ export function WorkBody(props: {
   products: Product[];
   onSelectProduct: (id: string) => void;
   onProductChanged: (product: Product) => void;
-  /** The product was deleted from the Ajustes tab. */
+  /** The product was deleted from the Configurações tab. */
   onProductDeleted: (id: string) => void;
 }) {
   const ctx = usePlugin();
@@ -154,6 +176,8 @@ export function WorkBody(props: {
   const [editBody, setEditBody] = createSignal("");
   const [saving, setSaving] = createSignal(false);
   const [statusSaving, setStatusSaving] = createSignal(false);
+  /** Last drop/move/status result, announced to screen readers. */
+  const [announced, setAnnounced] = createSignal("");
   const [depSaving, setDepSaving] = createSignal(false);
   const [parentSaving, setParentSaving] = createSignal(false);
   const [planning, setPlanning] = createSignal(false);
@@ -166,6 +190,16 @@ export function WorkBody(props: {
   const [preflight, setPreflight] = createSignal<PreflightView | null>(null);
   const [preflightBusy, setPreflightBusy] = createSignal(false);
   const [runBusy, setRunBusy] = createSignal(false);
+  /** The run drawer starts expanded; a new or active run auto-expands it. */
+  const [runCollapsed, setRunCollapsed] = createSignal(false);
+  let lastRunId: string | undefined;
+  createEffect(() => {
+    const id = run()?.id;
+    if (id !== undefined && id !== lastRunId) {
+      lastRunId = id;
+      setRunCollapsed(false);
+    }
+  });
   const [runError, setRunError] = createSignal<string | null>(null);
   const [baseInput, setBaseInput] = createSignal("");
   const [parallelInput, setParallelInput] = createSignal("2");
@@ -423,6 +457,17 @@ export function WorkBody(props: {
     return id ? groups().filter((group) => group.product.id === id) : [];
   });
 
+  /** Product summary chips: item counts per status, independent of view filters. */
+  const statusCounts = createMemo(() => {
+    const counts = new Map<WorkItemStatus, number>();
+    for (const group of productGroups()) {
+      for (const item of group.items) {
+        counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
+
   const visibleGroups = createMemo(() =>
     filterWorkGroups(productGroups(), { agentOnly: agentOnly(), showDropped: showDropped() }),
   );
@@ -478,6 +523,8 @@ export function WorkBody(props: {
           setActionError(result.error ?? t("work.move.error"));
           return;
         }
+        const item = groups().flatMap((group) => group.items).find((entry) => entry.id === id);
+        setAnnounced(t("work.itemMoved", item?.title ?? id, t(`work.status.${status}`)));
         setReload((n) => n + 1);
       })
       .catch((cause: unknown) => setActionError(errorMessage(cause)))
@@ -516,6 +563,22 @@ export function WorkBody(props: {
   createEffect(() => {
     const pending = consumePendingWorkItem();
     if (pending) openItem(pending);
+  });
+
+  // U7: opening a detail moves focus to its title, so the screen reader
+  // lands on what changed instead of the card that was clicked.
+  let detailTitleRef: HTMLHeadingElement | undefined;
+  let focusedItemId: string | undefined;
+  createEffect(() => {
+    const current = detail();
+    if (!current) {
+      focusedItemId = undefined;
+      return;
+    }
+    const id = current.item.id;
+    if (id === focusedItemId) return;
+    focusedItemId = id;
+    queueMicrotask(() => detailTitleRef?.focus());
   });
 
   const closeDetail = () => {
@@ -647,8 +710,8 @@ export function WorkBody(props: {
       onCreated: (product) => {
         props.onProductChanged(product);
         props.onSelectProduct(product.id);
-        // The name is all we have: Settings is where the rest is configured.
-        setWorkTab("settings");
+        // The name is all we have: Configurações is where the rest is set up.
+        openWorkTab("settings");
       },
     });
   };
@@ -667,12 +730,61 @@ export function WorkBody(props: {
       });
   };
 
+  /** Inline overview editing: draft, saving, and the focus targets. */
+  const [overviewEditing, setOverviewEditing] = createSignal(false);
+  const [overviewDraft, setOverviewDraft] = createSignal("");
+  const [overviewSaving, setOverviewSaving] = createSignal(false);
+  let overviewTextarea: HTMLTextAreaElement | undefined;
+  let overviewActions: HTMLDivElement | undefined;
+
+  const startOverviewEdit = () => {
+    setOverviewDraft(selectedProduct()?.overview ?? "");
+    setOverviewEditing(true);
+  };
+
+  const closeOverviewEditor = () => {
+    queueMicrotask(() => {
+      const button = overviewActions?.querySelector("button");
+      if (button?.isConnected) button.focus();
+    });
+  };
+
+  const cancelOverviewEdit = () => {
+    setOverviewEditing(false);
+    closeOverviewEditor();
+  };
+
+  const saveOverview = () => {
+    if (overviewSaving()) return;
+    setOverviewSaving(true);
+    void saveProduct({ overview: overviewDraft().trim() || null })
+      .then(() => {
+        setOverviewEditing(false);
+        ctx.toast.show({ title: t("work.overview.saved"), variant: "success" });
+        closeOverviewEditor();
+      })
+      .catch((cause: unknown) => setActionError(errorMessage(cause)))
+      .finally(() => setOverviewSaving(false));
+  };
+
+  // Focus the editor when it opens.
+  createEffect(() => {
+    if (overviewEditing()) overviewTextarea?.focus();
+  });
+
+  // Action errors are per-screen context; switching tabs discards a stale one.
+  createEffect(() => {
+    workTab();
+    setActionError(null);
+  });
+
   const [productName, setProductName] = createSignal("");
   const [productOverview, setProductOverview] = createSignal("");
   const [productSaving, setProductSaving] = createSignal(false);
   const [productDeleting, setProductDeleting] = createSignal(false);
 
-  // The Ajustes drafts follow the selected product; a save rewrites them.
+  // Drafts follow the selected product; a save rewrites them. Switching
+  // products also closes the inline overview editor with its draft.
   createEffect(() => {
     const product = selectedProduct();
     setProductName(product?.name ?? "");
@@ -680,6 +792,43 @@ export function WorkBody(props: {
     setBaseInput(product?.baseBranch ?? "main");
     setParallelInput(String(product?.maxParallel ?? 2));
     setVerifyInput(product?.verifyCommand ?? "");
+    setOverviewEditing(false);
+    setOverviewDraft("");
+  });
+
+  /** Per-product tab memory: reopening the overlay returns to the product's last tab. */
+  const tabStore = createMemo(() =>
+    ctx.storage.store(`work:tab:${props.target().server.id}:${props.productID ?? "none"}`, {
+      schema: Schema.Struct({
+        tab: Schema.Union([
+          Schema.Literal("items"),
+          Schema.Literal("overview"),
+          Schema.Literal("settings"),
+        ]),
+      }),
+      initial: { tab: "items" as WorkTab },
+    }),
+  );
+
+  // The saved tab opens with the product; a programmatic request (product
+  // creation) wins over the stored one.
+  createEffect(() => {
+    const id = props.productID;
+    const requested = requestedTab;
+    if (requested !== null) {
+      requestedTab = null;
+      setWorkTab(requested);
+      return;
+    }
+    const saved = tabStore().value?.tab;
+    if (saved) setWorkTab(saved);
+  });
+
+  // The tab the user picks is remembered for the product.
+  createEffect(() => {
+    const tab = workTab();
+    if (!props.productID || requestedTab !== null) return;
+    tabStore().set({ tab });
   });
 
   /** The pinned model (global); null means "last used model". */
@@ -700,12 +849,70 @@ export function WorkBody(props: {
     return models.find((m) => m.id === model.id)?.name ?? model.id;
   });
 
+  /** Opens the app's searchable model picker (a dialog, not a full-screen menu) and pins the choice. */
+  const pickModel = async () => {
+    const models = props.target().server.data.location.model.list() ?? [];
+    const picked = await ctx.dialogs.select<string>({
+      title: t("work.model.label"),
+      placeholder: t("work.model.searchPlaceholder"),
+      current: modelInput()?.id ?? "",
+      options: [
+        ...models.map((m) => ({ title: m.name, value: m.id })),
+        { title: t("work.model.lastUsed"), value: "" },
+      ],
+    });
+    if (picked === undefined) return;
+    if (picked === "") {
+      setModelInput(null);
+      return;
+    }
+    const model = models.find((m) => m.id === picked);
+    if (model) setModelInput({ id: model.id, providerID: model.providerID });
+  };
+
+  /** Unsaved drafts: the Configurações tab shows a dot while any field differs from the product. */
+  const settingsDirty = createMemo(() => {
+    const product = selectedProduct();
+    if (!product) return false;
+    return (
+      productName() !== product.name ||
+      productOverview() !== (product.overview ?? "") ||
+      baseInput() !== (product.baseBranch ?? "main") ||
+      parallelInput() !== String(product.maxParallel ?? 2) ||
+      verifyInput() !== (product.verifyCommand ?? "")
+    );
+  });
+
+  /** The stepper reads the draft as a number; an invalid draft falls back to the stored value. */
+  const parallelStep = createMemo(() => {
+    const parsed = Number(parallelInput());
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 8) return parsed;
+    return selectedProduct()?.maxParallel ?? 2;
+  });
+
+  /** Discard the Configurações drafts: every field returns to the stored product. */
+  const discardSettings = () => {
+    const product = selectedProduct();
+    if (!product) return;
+    setProductName(product.name);
+    setProductOverview(product.overview ?? "");
+    setBaseInput(product.baseBranch ?? "main");
+    setParallelInput(String(product.maxParallel ?? 2));
+    setVerifyInput(product.verifyCommand ?? "");
+    setActionError(null);
+  };
+
   /** One save for the whole tab: product fields, then the run settings. */
   const saveProductSettings = () => {
     if (productSaving()) return;
     const name = productName().trim();
     const product = selectedProduct();
     if (!product || !name) return;
+    const parsedParallel = Number(parallelInput());
+    if (!Number.isInteger(parsedParallel) || parsedParallel < 1 || parsedParallel > 8) {
+      setActionError(t("work.run.parallelInvalid"));
+      return;
+    }
     setProductSaving(true);
     setActionError(null);
     void saveProduct({
@@ -718,7 +925,7 @@ export function WorkBody(props: {
           .runSettings({
             productID: product.id,
             baseBranch: baseInput().trim() || null,
-            maxParallel: Number(parallelInput()) || 2,
+            maxParallel: parsedParallel,
             verifyCommand: verifyInput().trim() || null,
           })
           .then((result) => {
@@ -978,6 +1185,7 @@ export function WorkBody(props: {
           setActionError(result.error ?? t("work.status.error"));
           return;
         }
+        setAnnounced(t("work.statusChanged", t(`work.status.${status}`)));
         setDetailReload((n) => n + 1);
         setReload((n) => n + 1);
       })
@@ -989,6 +1197,7 @@ export function WorkBody(props: {
     <>
       <style>{SHARED_CSS + WORK_CSS}</style>
       <div class="work">
+        <div class="work-sr-only" role="status" aria-live="polite">{announced()}</div>
         <Show when={!selectedID()}>
           <div class="work-product-head">
             <Show when={props.products.length > 0}>
@@ -1009,664 +1218,800 @@ export function WorkBody(props: {
             <div class="work-tabs" role="tablist" aria-label={t("work.tab.label")}>
               <For each={WORK_TABS}>
                 {(entry) => (
-                  <ctx.ui.Button
-                    size="small"
-                    variant={workTab() === entry ? "neutral" : "ghost"}
-                    onClick={() => setWorkTab(workTab() === entry ? "items" : entry)}
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`work-tab-${entry}`}
+                    class="work-tab"
+                    classList={{ "is-active": workTab() === entry }}
+                    aria-selected={workTab() === entry}
+                    aria-controls={`work-panel-${entry}`}
+                    tabIndex={workTab() === entry ? 0 : -1}
+                    onClick={() => setWorkTab(entry)}
+                    onKeyDown={(event) => onTabKeyDown(event, entry)}
                   >
+                    <ctx.ui.Icon name={WORK_TAB_ICON[entry]} size="normal" />
                     {t(`work.tab.${entry}`)}
-                  </ctx.ui.Button>
+                    <Show when={entry === "settings" && settingsDirty()}>
+                      <span class="work-tab-dot" aria-hidden="true" />
+                      <span class="work-sr-only">{t("work.tab.unsaved")}</span>
+                    </Show>
+                  </button>
                 )}
               </For>
             </div>
           </div>
 
-          <Show when={workTab() === "items"}>
-            <div class="work-toolbar">
-              <div class="work-view-switch" role="group" aria-label={t("work.view.label")}>
-                <ctx.ui.Button
-                  size="small"
-                  variant={viewMode() === "list" ? "neutral" : "ghost"}
-                  icon="checklist"
-                  onClick={() => setViewMode("list")}
-                >
-                  {t("work.view.list")}
-                </ctx.ui.Button>
-                <ctx.ui.Button
-                  size="small"
-                  variant={viewMode() === "board" ? "neutral" : "ghost"}
-                  icon="workspace"
-                  onClick={() => setViewMode("board")}
-                >
-                  {t("work.view.board")}
-                </ctx.ui.Button>
-                <ctx.ui.Button
-                  size="small"
-                  variant={viewMode() === "graph" ? "neutral" : "ghost"}
-                  icon="branch"
-                  onClick={() => setViewMode("graph")}
-                >
-                  {t("work.view.graph")}
-                </ctx.ui.Button>
-              </div>
-              <div class="work-bar-gap" />
-              <Show when={hasAgentItems()}>
-                <ctx.ui.Button
-                  size="small"
-                  variant={agentOnly() ? "neutral" : "ghost"}
-                  icon="review"
-                  onClick={() => setAgentOnly((value) => !value)}
-                >
-                  {t("work.filter.agent")}
-                </ctx.ui.Button>
-              </Show>
-              <Show when={hasDropped()}>
-                <ctx.ui.Button
-                  size="small"
-                  variant={showDropped() ? "neutral" : "ghost"}
-                  icon="archive"
-                  onClick={() => setShowDropped((value) => !value)}
-                >
-                  {t("work.filter.dropped")}
-                </ctx.ui.Button>
-              </Show>
-            </div>
-          </Show>
-
-          <Show when={workTab() === "items"}>
-            <div class="work-toolbar">
-              <Show when={selectedProduct()}>
+            <div id="work-panel-items" role="tabpanel" aria-labelledby="work-tab-items" class="work-panel" classList={{ "is-hidden": workTab() !== "items" }}>
+            <Show when={workTab() === "items"}>
+              <div class="work-toolbar">
+                <div class="work-view-switch" role="group" aria-label={t("work.view.label")}>
+                  <button
+                    type="button"
+                    class="work-view-toggle"
+                    classList={{ "is-active": viewMode() === "list" }}
+                    aria-pressed={viewMode() === "list"}
+                    onClick={() => setViewMode("list")}
+                  >
+                    <ctx.ui.Icon name="checklist" />
+                    {t("work.view.list")}
+                  </button>
+                  <button
+                    type="button"
+                    class="work-view-toggle"
+                    classList={{ "is-active": viewMode() === "board" }}
+                    aria-pressed={viewMode() === "board"}
+                    onClick={() => setViewMode("board")}
+                  >
+                    <ctx.ui.Icon name="workspace" />
+                    {t("work.view.board")}
+                  </button>
+                  <button
+                    type="button"
+                    class="work-view-toggle"
+                    classList={{ "is-active": viewMode() === "graph" }}
+                    aria-pressed={viewMode() === "graph"}
+                    onClick={() => setViewMode("graph")}
+                  >
+                    <ctx.ui.Icon name="branch" />
+                    {t("work.view.graph")}
+                  </button>
+                </div>
+                <Show when={hasAgentItems()}>
+                  <ctx.ui.Button
+                    size="small"
+                    variant={agentOnly() ? "neutral" : "ghost"}
+                    icon="review"
+                    onClick={() => setAgentOnly((value) => !value)}
+                  >
+                    {t("work.filter.agent")}
+                  </ctx.ui.Button>
+                </Show>
+                <Show when={hasDropped()}>
+                  <ctx.ui.Button
+                    size="small"
+                    variant={showDropped() ? "neutral" : "ghost"}
+                    icon="archive"
+                    onClick={() => setShowDropped((value) => !value)}
+                  >
+                    {t("work.filter.dropped")}
+                  </ctx.ui.Button>
+                </Show>
+                <div class="work-bar-gap" />
+                <Show when={selectedProduct()}>
+                  <ctx.ui.Button
+                    size="small"
+                    variant="contrast"
+                    class="play-icon"
+                    icon="fill-triangle-down"
+                    busy={preflightBusy()}
+                    onClick={openPreflight}
+                  >
+                    {t("work.run.button")}
+                  </ctx.ui.Button>
+                </Show>
                 <ctx.ui.Button
                   size="small"
                   variant="neutral"
-                  class="play-icon"
-                  icon="fill-triangle-down"
-                  busy={preflightBusy()}
-                  onClick={openPreflight}
+                  icon="plus"
+                  disabled={!selectedProduct()}
+                  onClick={openNewItem}
                 >
-                  {t("work.run.button")}
+                  {t("work.newItem")}
                 </ctx.ui.Button>
+                <ctx.ui.Button
+                  size="small"
+                  variant="neutral"
+                  icon="models"
+                  disabled={!selectedProduct()}
+                  onClick={openAiNew}
+                >
+                  {t("work.ai.create.button")}
+                </ctx.ui.Button>
+              </div>
+            </Show>
+
+            <Show when={workTab() === "items" && selectedProduct()}>
+              <Show when={runError()}>
+                <ErrorBanner message={runError()!} />
               </Show>
-              <Show when={run()}>
-                {(current) => (
-                  <>
-                    <StatusChip
-                      tone={runTone(current().status)}
-                      label={t(`run.status.${current().status}`)}
-                    />
-                    <span class="work-dep-label">
-                      {t(
-                        "work.run.progress",
-                        current().items.filter((entry) => entry.status === "merged").length,
-                        current().items.length,
-                      )}
-                    </span>
-                  </>
+
+              <Show when={preflight()}>
+                {(view) => (
+                  <div class="work-run-panel">
+                    <Show
+                      when={view().ok}
+                      fallback={
+                        <div class="work-run-blockers">
+                          <For each={view().blockers}>{(blocker) => <div>• {blockerText(blocker)}</div>}</For>
+                        </div>
+                      }
+                    >
+                      <div class="work-dep-label">
+                        {t("work.run.ready", view().items.length, view().baseRef ?? "", view().maxParallel ?? 0)}
+                      </div>
+                      <For each={view().items}>
+                        {(entry) => (
+                          <div class="work-run-row">
+                            <span class="work-card-title">{entry.title}</span>
+                            <span class="work-dep-label">{entry.planTitle}</span>
+                          </div>
+                        )}
+                      </For>
+                      <div class="work-run-actions">
+                        <ctx.ui.Button size="small" variant="ghost" onClick={() => setPreflight(null)}>
+                          {t("cancel")}
+                        </ctx.ui.Button>
+                        <ctx.ui.Button size="small" variant="contrast" busy={runBusy()} onClick={startRun}>
+                          {t("work.run.start")}
+                        </ctx.ui.Button>
+                      </div>
+                    </Show>
+                  </div>
                 )}
               </Show>
-              <ctx.ui.Button
-                size="small"
-                variant="neutral"
-                icon="plus"
-                disabled={!selectedProduct()}
-                onClick={openNewItem}
-              >
-                {t("work.newItem")}
-              </ctx.ui.Button>
-              <ctx.ui.Button
-                size="small"
-                variant="neutral"
-                icon="models"
-                disabled={!selectedProduct()}
-                onClick={openAiNew}
-              >
-                {t("work.ai.create.button")}
-              </ctx.ui.Button>
-            </div>
-          </Show>
 
-          <Show when={workTab() === "items" && selectedProduct()}>
-            <Show when={runError()}>
-              <ErrorBanner message={runError()!} />
-            </Show>
-
-            <Show when={preflight()}>
-              {(view) => (
-                <div class="work-run-panel">
-                  <Show
-                    when={view().ok}
-                    fallback={
-                      <div class="work-run-blockers">
-                        <For each={view().blockers}>{(blocker) => <div>• {blockerText(blocker)}</div>}</For>
-                      </div>
-                    }
-                  >
-                    <div class="work-dep-label">
-                      {t("work.run.ready", view().items.length, view().baseRef ?? "", view().maxParallel ?? 0)}
-                    </div>
-                    <For each={view().items}>
-                      {(entry) => (
-                        <div class="work-run-row">
-                          <span class="work-card-title">{entry.title}</span>
-                          <span class="work-dep-label">{entry.planTitle}</span>
-                        </div>
-                      )}
-                    </For>
-                    <div class="work-run-actions">
-                      <ctx.ui.Button size="small" variant="ghost" onClick={() => setPreflight(null)}>
-                        {t("cancel")}
-                      </ctx.ui.Button>
-                      <ctx.ui.Button size="small" variant="contrast" busy={runBusy()} onClick={startRun}>
-                        {t("work.run.start")}
-                      </ctx.ui.Button>
-                    </div>
-                  </Show>
-                </div>
-              )}
-            </Show>
-
-            <Show when={run()}>
-              {(current) => (
-                <div class="work-run-panel">
-                  <div class="work-run-head">
-                    <span class="work-dep-label">{t("work.run.items")}</span>
-                    <Show when={current().status === "interrupted"}>
-                      <ctx.ui.Button
-                        size="small"
-                        variant="neutral"
-                        class="play-icon"
-                        icon="fill-triangle-down"
-                        busy={runBusy()}
-                        onClick={() => resumeRun(current().id)}
-                      >
-                        {t("work.run.resume")}
-                      </ctx.ui.Button>
-                    </Show>
-                    <Show when={current().status === "running" || current().status === "interrupted"}>
-                      <ctx.ui.Button
-                        size="small"
-                        variant="ghost"
-                        icon="close-small"
-                        busy={runBusy()}
-                        onClick={() => cancelRun(current().id)}
-                      >
-                        {t("work.run.cancel")}
-                      </ctx.ui.Button>
-                    </Show>
-                    <Show when={current().mergeSessionID}>
-                      {(sessionID) => (
-                        <ctx.ui.Button
-                          size="small"
-                          variant="ghost"
-                          icon="arrow-up-right"
-                          onClick={() => openSession(sessionID())}
-                        >
-                          {t("work.run.mergeSession")}
-                        </ctx.ui.Button>
-                      )}
-                    </Show>
-                  </div>
-
-                  <Show when={current().error}>
-                    <span class="work-run-error">{current().error}</span>
-                  </Show>
-
-                  <For each={current().items}>
-                    {(entry) => (
-                      <div class="work-run-row">
-                        <StatusChip
-                          tone={runItemTone(entry.status)}
-                          label={t(`run.item.${entry.status}`)}
-                        />
-                        <span class="work-card-title">{entry.title}</span>
-                        <span class="work-dep-label">{entry.branch ?? ""}</span>
-                        <span class="work-dep-label">{duration(entry.startedAt, entry.finishedAt)}</span>
-                        <Show when={entry.sessionID}>
-                          {(sessionID) => (
-                            <ctx.ui.IconButton
-                              icon="arrow-up-right"
-                              label={t("work.run.openSession")}
-                              onClick={() => openSession(sessionID())}
-                            />
-                          )}
-                        </Show>
-                        <Show when={entry.status === "failed" || entry.status === "skipped"}>
-                          <ctx.ui.IconButton
-                            icon="refresh"
-                            label={t("work.run.retry")}
-                            disabled={runBusy()}
-                            onClick={() => retryRun(current().id, entry.itemID)}
+              <Show when={run()}>
+                {(current) => {
+                  const merged = current().items.filter((entry) => entry.status === "merged").length;
+                  const total = current().items.length;
+                  const percent = total === 0 ? 0 : Math.round((merged / total) * 100);
+                  return (
+                    <div class="work-run-panel work-run-drawer">
+                      <div class="work-run-bar">
+                        <span class="work-run-status" aria-live="polite">
+                          <StatusChip
+                            tone={runTone(current().status)}
+                            label={t(`run.status.${current().status}`)}
                           />
+                          <span
+                            class="work-progress"
+                            role="progressbar"
+                            aria-valuenow={percent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={t("work.run.progress", merged, total)}
+                          >
+                            <span class="work-progress-done" style={{ width: `${percent}%` }} />
+                          </span>
+                          <span class="work-dep-label">{t("work.run.progress", merged, total)}</span>
+                        </span>
+                        <div class="work-bar-gap" />
+                        <Show when={current().status === "interrupted"}>
+                          <ctx.ui.Button
+                            size="small"
+                            variant="neutral"
+                            class="play-icon"
+                            icon="fill-triangle-down"
+                            busy={runBusy()}
+                            onClick={() => resumeRun(current().id)}
+                          >
+                            {t("work.run.resume")}
+                          </ctx.ui.Button>
                         </Show>
-                        <Show when={entry.error}>
-                          <span class="work-error-detail">{entry.error}</span>
+                        <Show when={current().status === "running" || current().status === "interrupted"}>
+                          <ctx.ui.Button
+                            size="small"
+                            variant="ghost"
+                            icon="close-small"
+                            busy={runBusy()}
+                            onClick={() => cancelRun(current().id)}
+                          >
+                            {t("work.run.cancel")}
+                          </ctx.ui.Button>
                         </Show>
-                      </div>
-                    )}
-                  </For>
-
-                  <Show when={current().queue.length > 0}>
-                    <div class="work-dep-label">{t("work.run.queue")}</div>
-                    <For each={current().queue}>
-                      {(entry) => (
-                        <div class="work-run-row">
-                          <StatusChip tone={mergeTone(entry.status)} label={t(`run.merge.${entry.status}`)} />
-                          <span class="work-card-title">{entry.title}</span>
-                          <Show when={entry.error}>
-                            <span class="work-error-detail">{entry.error}</span>
-                          </Show>
-                        </div>
-                      )}
-                    </For>
-                  </Show>
-                </div>
-              )}
-            </Show>
-          </Show>
-
-          <Show when={workTab() === "items" && actionError()}>
-            <ErrorBanner message={actionError()!} />
-          </Show>
-
-          <Show when={workTab() === "items" && loading()}>
-            <LoadingRow label={t("work.loading")} />
-          </Show>
-
-          <Show when={workTab() === "items" && !loading() && error()}>
-            <ErrorBanner message={t("work.error")} retryLabel={t("work.retry")} onRetry={() => setReload((n) => n + 1)} />
-            <div class="work-error-detail">{error()}</div>
-          </Show>
-
-          <Show when={workTab() === "items" && !loading() && !error()}>
-            <Show
-              when={visibleGroups().length > 0 && total() > 0}
-              fallback={<EmptyState icon="checklist" title={empty().title} hint={empty().hint} />}
-            >
-              <div class="work-body" classList={{ "is-hidden": viewMode() !== "list" }}>
-                <div
-                  class="work-scroll os-scroll"
-                  ref={nav.ref}
-                  onKeyDown={nav.onKeyDown}
-                  tabIndex={nav.scrollable() ? 0 : undefined}
-                  role="region"
-                  aria-label={t("work.region")}
-                >
-                  <For each={visibleGroups()}>
-                    {(group) => (
-                      <div class="work-product">
-                        <h3 class="work-product-name">
-                          {group.product.name}
-                          <span class="work-product-count">{group.items.length}</span>
-                        </h3>
-                        <For each={sectionsFor(group)}>
-                          {(section) => (
-                            <div class="work-section">
-                              <h4 class="work-section-head">
-                                <span class={`work-dot is-${section.status}`} />
-                                {t(statusLabelKey(section.status))}
-                                <span class="work-section-count">{section.items.length}</span>
-                              </h4>
-                              <For each={section.items}>
-                                {(item) => {
-                                  const hasPlan = plansByItem().get(item.id);
-                                  const pending = pendingDeps(item);
-                                  const actionBlocked = pending.length > 0;
-                                  const action = (
-                                    <ctx.ui.IconButton
-                                      class={hasPlan ? "play-icon" : undefined}
-                                      icon={hasPlan ? "fill-triangle-down" : "brain"}
-                                      label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
-                                      disabled={planning() || actionBlocked}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        cardAction(item.id);
-                                      }}
-                                    />
-                                  );
-                                  return (
-                                    <div
-                                      class="work-card"
-                                      role="button"
-                                      tabIndex={0}
-                                      onClick={() => openItem(item.id)}
-                                      onKeyDown={(event) => {
-                                        if (event.target !== event.currentTarget) return;
-                                        if (event.key === "Enter" || event.key === " ") {
-                                          event.preventDefault();
-                                          openItem(item.id);
-                                        }
-                                      }}
-                                    >
-                                    <div class="work-card-head">
-                                      <span class="work-card-title">{item.title}</span>
-                                      <Show when={item.origin === "agent"}>
-                                        <StatusChip label={t("work.agent")} tone="info" />
-                                      </Show>
-                                      <Show when={runItems().get(item.id)}>
-                                        {(status) => (
-                                          <span class="work-run-badge">
-                                            <StatusChip
-                                              label={t(`run.item.${status()}`)}
-                                              tone={runItemTone(status())}
-                                            />
-                                          </span>
-                                        )}
-                                      </Show>
-                                    </div>
-                                    <span class="work-card-progress">
-                                      <Show when={!isTerminalWorkStatus(item.status)}>
-                                        <Show
-                                          when={executingItem(item.id)}
-                                          fallback={
-                                            actionBlocked ? (
-                                              <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
-                                                {action}
-                                              </ctx.ui.Tooltip>
-                                            ) : action
-                                          }
-                                        >
-                                          <StatusChip tone="info" label={t("run.item.running")} />
-                                        </Show>
-                                      </Show>
-                                      <Show when={plansByItem().get(item.id)}>
-                                        {(plan) => (
-                                          <>
-                                            <span class="work-progress">
-                                              <span
-                                                class="work-progress-done"
-                                                style={{ width: `${planProgressOf(plan()).percent}%` }}
-                                              />
-                                            </span>
-                                            <span class="work-progress-label">
-                                              {t("work.progress", planProgressOf(plan()).done, planProgressOf(plan()).total)}
-                                            </span>
-                                            <Show when={planProgressOf(plan()).doing}>
-                                              {(doing) => <span class="work-progress-doing">{doing()}</span>}
-                                            </Show>
-                                          </>
-                                        )}
-                                      </Show>
-                                    </span>
-                                  </div>
-                                  );
-                                }}
-                              </For>
-                            </div>
+                        <Show when={current().mergeSessionID}>
+                          {(sessionID) => (
+                            <ctx.ui.Button
+                              size="small"
+                              variant="ghost"
+                              icon="arrow-up-right"
+                              onClick={() => openSession(sessionID())}
+                            >
+                              {t("work.run.mergeSession")}
+                            </ctx.ui.Button>
                           )}
-                        </For>
+                        </Show>
+                        <ctx.ui.IconButton
+                          icon="chevron-down"
+                          class={runCollapsed() ? "work-run-toggle is-collapsed" : "work-run-toggle"}
+                          label={runCollapsed() ? t("work.run.expand") : t("work.run.collapse")}
+                          onClick={() => setRunCollapsed((value) => !value)}
+                        />
                       </div>
-                    )}
-                  </For>
-                  <div ref={nav.sentinelRef} class="os-scroll-sentinel" />
-                </div>
-                <ScrollNav nav={nav} topLabel={t("scroll.top")} bottomLabel={t("scroll.bottom")} />
-              </div>
-              <Show when={viewMode() === "board"}>
-                <div class="work-board">
-                  <For each={boardColumns()}>
-                    {(column) => (
-                      <section
-                        class="work-col"
-                        classList={{ "is-over": dropColumn() === column.status }}
-                        aria-label={t(statusLabelKey(column.status))}
-                        onDragOver={(event) => {
-                          event.preventDefault();
-                          setDropColumn(column.status);
-                          if (dropIndex() < 0) setDropIndex(column.items.length);
-                        }}
-                        onDragLeave={(event) => {
-                          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                          if (dropColumn() !== column.status) return;
-                          setDropColumn(null);
-                          setDropIndex(-1);
-                        }}
-                        onDrop={(event) => drop(event, column.status, column.items.length)}
-                      >
-                        <header class="work-col-head">
-                          <span class={`work-dot is-${column.status}`} />
-                          {t(statusLabelKey(column.status))}
-                          <span class="work-col-count">{column.items.length}</span>
-                        </header>
-                        <div class="work-col-body">
-                          <For each={column.items}>
-                            {(entry, index) => {
-                              const hasPlan = plansByItem().get(entry.item.id);
-                              const pending = pendingDeps(entry.item);
-                              const actionBlocked = pending.length > 0;
-                              const action = (
-                                <ctx.ui.IconButton
-                                  class={hasPlan ? "play-icon" : undefined}
-                                  icon={hasPlan ? "fill-triangle-down" : "brain"}
-                                  label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
-                                  disabled={planning() || actionBlocked}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    cardAction(entry.item.id);
-                                  }}
+                      <Show when={!runCollapsed()}>
+                        <div class="work-run-body">
+                          <Show when={current().error}>
+                            <span class="work-run-error">{current().error}</span>
+                          </Show>
+                          <For each={current().items}>
+                            {(entry) => (
+                              <div class="work-run-row">
+                                <StatusChip
+                                  tone={runItemTone(entry.status)}
+                                  label={t(`run.item.${entry.status}`)}
                                 />
-                              );
-                              return (
-                                <div
-                                  class="work-card work-board-card"
-                                classList={{
-                                  "is-drop": dropColumn() === column.status && dropIndex() === index(),
-                                }}
-                                draggable={true}
-                                role="button"
-                                tabIndex={0}
-                                onDragStart={(event) => {
-                                  event.dataTransfer?.setData("text/plain", entry.item.id);
-                                  if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-                                }}
-                                onDragOver={(event) => {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  setDropColumn(column.status);
-                                  setDropIndex(index());
-                                }}
-                                onDrop={(event) => drop(event, column.status, index())}
-                                onClick={() => openItem(entry.item.id)}
-                                onKeyDown={(event) => {
-                                  if (event.target !== event.currentTarget) return;
-                                  if (event.key === "Enter" || event.key === " ") {
-                                    event.preventDefault();
-                                    openItem(entry.item.id);
-                                  }
-                                }}
-                              >
-                                <div class="work-card-head">
-                                  <span class="work-card-title">{entry.item.title}</span>
-                                  <Show when={entry.item.origin === "agent"}>
-                                    <StatusChip label={t("work.agent")} tone="info" />
-                                  </Show>
-                                </div>
-                                <span class="work-card-progress">
-                                  <Show when={!isTerminalWorkStatus(entry.item.status)}>
-                                    <Show
-                                      when={executingItem(entry.item.id)}
-                                      fallback={
-                                        actionBlocked ? (
-                                          <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
-                                            {action}
-                                          </ctx.ui.Tooltip>
-                                        ) : action
-                                      }
-                                    >
-                                      <StatusChip tone="info" label={t("run.item.running")} />
-                                    </Show>
-                                  </Show>
-                                  <Show when={plansByItem().get(entry.item.id)}>
-                                    {(plan) => (
-                                      <>
-                                        <span class="work-progress">
-                                          <span
-                                            class="work-progress-done"
-                                            style={{ width: `${planProgressOf(plan()).percent}%` }}
-                                          />
-                                        </span>
-                                        <span class="work-progress-label">
-                                          {t("work.progress", planProgressOf(plan()).done, planProgressOf(plan()).total)}
-                                        </span>
-                                      </>
-                                    )}
-                                  </Show>
-                                </span>
-                                <Show when={runItems().get(entry.item.id)}>
-                                  {(status) => (
-                                    <span class="work-run-badge">
-                                      <StatusChip
-                                        label={t(`run.item.${status()}`)}
-                                        tone={runItemTone(status())}
-                                      />
-                                    </span>
+                                <span class="work-card-title">{entry.title}</span>
+                                <span class="work-dep-label">{entry.branch ?? ""}</span>
+                                <span class="work-dep-label">{duration(entry.startedAt, entry.finishedAt)}</span>
+                                <Show when={entry.sessionID}>
+                                  {(sessionID) => (
+                                    <ctx.ui.IconButton
+                                      icon="arrow-up-right"
+                                      label={t("work.run.openSession")}
+                                      onClick={() => openSession(sessionID())}
+                                    />
                                   )}
                                 </Show>
+                                <Show when={entry.status === "failed" || entry.status === "skipped"}>
+                                  <ctx.ui.IconButton
+                                    icon="refresh"
+                                    label={t("work.run.retry")}
+                                    disabled={runBusy()}
+                                    onClick={() => retryRun(current().id, entry.itemID)}
+                                  />
+                                </Show>
+                                <Show when={entry.error}>
+                                  <span class="work-error-detail">{entry.error}</span>
+                                </Show>
                               </div>
-                            );
-                          }}
-                        </For>
-                        <Show when={column.items.length === 0}>
-                            <span class="work-board-empty">{t("work.board.empty")}</span>
+                            )}
+                          </For>
+                          <Show when={current().queue.length > 0}>
+                            <div class="work-dep-label">{t("work.run.queue")}</div>
+                            <For each={current().queue}>
+                              {(entry) => (
+                                <div class="work-run-row">
+                                  <StatusChip tone={mergeTone(entry.status)} label={t(`run.merge.${entry.status}`)} />
+                                  <span class="work-card-title">{entry.title}</span>
+                                  <Show when={entry.error}>
+                                    <span class="work-error-detail">{entry.error}</span>
+                                  </Show>
+                                </div>
+                              )}
+                            </For>
                           </Show>
                         </div>
-                      </section>
-                    )}
-                  </For>
-                </div>
-              </Show>
-              <Show when={viewMode() === "graph"}>
-                <WorkGraph
-                  server={props.target().server}
-                  productID={selectedProduct()?.id}
-                  revision={reload()}
-                  onOpen={openItem}
-                  onAction={cardAction}
-                  hasPlan={(id) => Boolean(plansByItem().get(id))}
-                  isRunning={executingItem}
-                />
-              </Show>
-            </Show>
-          </Show>
-
-          <Show when={workTab() === "overview"}>
-            <Show
-              when={selectedProduct()}
-              fallback={
-                <EmptyState
-                  icon="workspace"
-                  title={t("work.product.selectTitle")}
-                  hint={t("work.product.selectHint")}
-                />
-              }
-            >
-              {(product) => (
-                <div class="work-overview">
-                  <Show
-                    when={product().overview}
-                    fallback={
-                      <EmptyState
-                        icon="workspace"
-                        title={t("work.overview.empty")}
-                        hint={t("work.overview.emptyHint")}
-                      />
-                    }
-                  >
-                    <div class="work-overview-body os-scroll">
-                      <ctx.ui.Markdown text={product().overview!} class="work-overview-markdown" />
-                    </div>
-                  </Show>
-                  <span class="work-overview-hint">{t("work.overview.hint")}</span>
-                </div>
-              )}
-            </Show>
-          </Show>
-
-          <Show when={workTab() === "settings"}>
-            <Show
-              when={selectedProduct()}
-              fallback={
-                <EmptyState
-                  icon="workspace"
-                  title={t("work.product.selectTitle")}
-                  hint={t("work.product.selectHint")}
-                />
-              }
-            >
-              {(product) => (
-                <div class="work-product-settings">
-                  <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.product.name")}</span>
-                    <ctx.ui.TextInput
-                      value={productName()}
-                      onInput={(value) => setProductName(value)}
-                      label={t("work.product.name")}
-                    />
-                  </div>
-                  <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.product.overview")}</span>
-                    <textarea
-                      class="work-product-textarea"
-                      value={productOverview()}
-                      aria-label={t("work.product.overview")}
-                      onInput={(event) => setProductOverview(event.currentTarget.value)}
-                    />
-                    <span class="work-run-hint">{t("work.product.overviewHintTab")}</span>
-                  </div>
-                  <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.product.repos")}</span>
-                    <div class="work-product-repos">
-                      <For each={product().repos}>
-                        {(repo) => <span class="work-dep-label">{repo.label ?? repo.directory}</span>}
-                      </For>
-                      <Show when={product().repos.length === 0}>
-                        <span class="work-deps-empty">{t("work.product.reposEmpty")}</span>
                       </Show>
                     </div>
-                    <span class="work-run-hint">{t("work.product.reposHint")}</span>
+                  );
+                }}
+              </Show>
+            </Show>
+
+            <Show when={workTab() === "items" && actionError()}>
+              <ErrorBanner message={actionError()!} />
+            </Show>
+
+            <Show when={workTab() === "items" && loading()}>
+              <LoadingRow label={t("work.loading")} />
+            </Show>
+
+            <Show when={workTab() === "items" && !loading() && error()}>
+              <ErrorBanner message={t("work.error")} retryLabel={t("work.retry")} onRetry={() => setReload((n) => n + 1)} />
+              <div class="work-error-detail">{error()}</div>
+            </Show>
+
+            <Show when={workTab() === "items" && !loading() && !error()}>
+              <Show
+                when={visibleGroups().length > 0 && total() > 0}
+                fallback={<EmptyState icon="checklist" title={empty().title} hint={empty().hint} />}
+              >
+                <div class="work-body" classList={{ "is-hidden": viewMode() !== "list" }}>
+                  <div
+                    class="work-scroll os-scroll"
+                    ref={nav.ref}
+                    onKeyDown={nav.onKeyDown}
+                    tabIndex={nav.scrollable() ? 0 : undefined}
+                    role="region"
+                    aria-label={t("work.region")}
+                  >
+                    <For each={visibleGroups()}>
+                      {(group) => (
+                        <div class="work-product">
+                          <For each={sectionsFor(group)}>
+                            {(section) => (
+                              <div class="work-section">
+                                <h4 class="work-section-head">
+                                  <span class={`work-dot is-${section.status}`} />
+                                  {t(statusLabelKey(section.status))}
+                                  <span class="work-section-count">{section.items.length}</span>
+                                </h4>
+                                <For each={section.items}>
+                                  {(item) => {
+                                    const hasPlan = plansByItem().get(item.id);
+                                    const pending = pendingDeps(item);
+                                    const actionBlocked = pending.length > 0;
+                                    const action = (
+                                      <ctx.ui.IconButton
+                                        class={hasPlan ? "play-icon" : undefined}
+                                        icon={hasPlan ? "fill-triangle-down" : "brain"}
+                                        label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
+                                        disabled={planning() || actionBlocked}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          cardAction(item.id);
+                                        }}
+                                      />
+                                    );
+                                    return (
+                                      <div
+                                        class="work-card"
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => openItem(item.id)}
+                                        onKeyDown={(event) => {
+                                          if (event.target !== event.currentTarget) return;
+                                          if (event.key === "Enter" || event.key === " ") {
+                                            event.preventDefault();
+                                            openItem(item.id);
+                                          }
+                                        }}
+                                      >
+                                      <div class="work-card-head">
+                                        <span class="work-card-title">{item.title}</span>
+                                        <Show when={item.origin === "agent"}>
+                                          <StatusChip label={t("work.agent")} tone="info" />
+                                        </Show>
+                                        <Show when={runItems().get(item.id)}>
+                                          {(status) => (
+                                            <span class="work-run-badge">
+                                              <StatusChip
+                                                label={t(`run.item.${status()}`)}
+                                                tone={runItemTone(status())}
+                                              />
+                                            </span>
+                                          )}
+                                        </Show>
+                                      </div>
+                                      <span class="work-card-progress">
+                                        <Show when={!isTerminalWorkStatus(item.status)}>
+                                          <Show
+                                            when={executingItem(item.id)}
+                                            fallback={
+                                              actionBlocked ? (
+                                                <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
+                                                  {action}
+                                                </ctx.ui.Tooltip>
+                                              ) : action
+                                            }
+                                          >
+                                            <StatusChip tone="info" label={t("run.item.running")} />
+                                          </Show>
+                                        </Show>
+                                        <Show when={plansByItem().get(item.id)}>
+                                          {(plan) => (
+                                            <>
+                                              <span
+                                                class="work-progress"
+                                                role="progressbar"
+                                                aria-valuenow={planProgressOf(plan()).percent}
+                                                aria-valuemin={0}
+                                                aria-valuemax={100}
+                                                aria-label={t("work.progress", planProgressOf(plan()).done, planProgressOf(plan()).total)}
+                                              >
+                                                <span
+                                                  class="work-progress-done"
+                                                  style={{ width: `${planProgressOf(plan()).percent}%` }}
+                                                />
+                                              </span>
+                                              <span class="work-progress-label">
+                                                {t("work.progress", planProgressOf(plan()).done, planProgressOf(plan()).total)}
+                                              </span>
+                                              <Show when={planProgressOf(plan()).doing}>
+                                                {(doing) => <span class="work-progress-doing">{doing()}</span>}
+                                              </Show>
+                                            </>
+                                          )}
+                                        </Show>
+                                      </span>
+                                    </div>
+                                    );
+                                  }}
+                                </For>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      )}
+                    </For>
+                    <div ref={nav.sentinelRef} class="os-scroll-sentinel" />
                   </div>
-                  <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.settings.run")}</span>
-                    <ctx.ui.TextInput
-                      value={baseInput()}
-                      onInput={(value) => setBaseInput(value)}
-                      label={t("work.run.base")}
-                      placeholder={t("work.run.baseHint")}
-                    />
-                    <span class="work-run-hint">{t("work.run.baseDescription")}</span>
+                  <ScrollNav nav={nav} topLabel={t("scroll.top")} bottomLabel={t("scroll.bottom")} />
+                </div>
+                <Show when={viewMode() === "board"}>
+                  <div class="work-board">
+                    <For each={boardColumns()}>
+                      {(column) => (
+                        <section
+                          class="work-col"
+                          classList={{ "is-over": dropColumn() === column.status }}
+                          aria-label={t(statusLabelKey(column.status))}
+                          onDragOver={(event) => {
+                            event.preventDefault();
+                            setDropColumn(column.status);
+                            if (dropIndex() < 0) setDropIndex(column.items.length);
+                          }}
+                          onDragLeave={(event) => {
+                            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                            if (dropColumn() !== column.status) return;
+                            setDropColumn(null);
+                            setDropIndex(-1);
+                          }}
+                          onDrop={(event) => drop(event, column.status, column.items.length)}
+                        >
+                          <header class="work-col-head">
+                            <span class={`work-dot is-${column.status}`} />
+                            {t(statusLabelKey(column.status))}
+                            <span class="work-col-count">{column.items.length}</span>
+                          </header>
+                          <div class="work-col-body">
+                            <For each={column.items}>
+                              {(entry, index) => {
+                                const hasPlan = plansByItem().get(entry.item.id);
+                                const pending = pendingDeps(entry.item);
+                                const actionBlocked = pending.length > 0;
+                                const action = (
+                                  <ctx.ui.IconButton
+                                    class={hasPlan ? "play-icon" : undefined}
+                                    icon={hasPlan ? "fill-triangle-down" : "brain"}
+                                    label={t(hasPlan ? "work.card.execute" : "work.card.plan")}
+                                    disabled={planning() || actionBlocked}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      cardAction(entry.item.id);
+                                    }}
+                                  />
+                                );
+                                return (
+                                  <div
+                                    class="work-card work-board-card"
+                                  classList={{
+                                    "is-drop": dropColumn() === column.status && dropIndex() === index(),
+                                  }}
+                                  draggable={true}
+                                  role="button"
+                                  tabIndex={0}
+                                  onDragStart={(event) => {
+                                    event.dataTransfer?.setData("text/plain", entry.item.id);
+                                    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+                                  }}
+                                  onDragOver={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setDropColumn(column.status);
+                                    setDropIndex(index());
+                                  }}
+                                  onDrop={(event) => drop(event, column.status, index())}
+                                  onClick={() => openItem(entry.item.id)}
+                                  onKeyDown={(event) => {
+                                    if (event.target !== event.currentTarget) return;
+                                    if (event.key === "Enter" || event.key === " ") {
+                                      event.preventDefault();
+                                      openItem(entry.item.id);
+                                    }
+                                  }}
+                                >
+                                  <div class="work-card-head">
+                                    <span class="work-card-title">{entry.item.title}</span>
+                                    <Show when={entry.item.origin === "agent"}>
+                                      <StatusChip label={t("work.agent")} tone="info" />
+                                    </Show>
+                                  </div>
+                                  <span class="work-card-progress">
+                                    <Show when={!isTerminalWorkStatus(entry.item.status)}>
+                                      <Show
+                                        when={executingItem(entry.item.id)}
+                                        fallback={
+                                          actionBlocked ? (
+                                            <ctx.ui.Tooltip value={t("work.plan.blocked", pending.join(", "))}>
+                                              {action}
+                                            </ctx.ui.Tooltip>
+                                          ) : action
+                                        }
+                                      >
+                                        <StatusChip tone="info" label={t("run.item.running")} />
+                                      </Show>
+                                    </Show>
+                                    <Show when={plansByItem().get(entry.item.id)}>
+                                      {(plan) => (
+                                        <>
+                                          <span
+                                            class="work-progress"
+                                            role="progressbar"
+                                            aria-valuenow={planProgressOf(plan()).percent}
+                                            aria-valuemin={0}
+                                            aria-valuemax={100}
+                                            aria-label={t("work.progress", planProgressOf(plan()).done, planProgressOf(plan()).total)}
+                                          >
+                                            <span
+                                              class="work-progress-done"
+                                              style={{ width: `${planProgressOf(plan()).percent}%` }}
+                                            />
+                                          </span>
+                                          <span class="work-progress-label">
+                                            {t("work.progress", planProgressOf(plan()).done, planProgressOf(plan()).total)}
+                                          </span>
+                                        </>
+                                      )}
+                                    </Show>
+                                  </span>
+                                  <Show when={runItems().get(entry.item.id)}>
+                                    {(status) => (
+                                      <span class="work-run-badge">
+                                        <StatusChip
+                                          label={t(`run.item.${status()}`)}
+                                          tone={runItemTone(status())}
+                                        />
+                                      </span>
+                                    )}
+                                  </Show>
+                                </div>
+                              );
+                            }}
+                          </For>
+                          <Show when={column.items.length === 0}>
+                              <span class="work-board-empty">{t("work.board.empty")}</span>
+                            </Show>
+                          </div>
+                        </section>
+                      )}
+                    </For>
                   </div>
-                  <div class="work-run-field">
-                    <ctx.ui.TextInput
-                      value={parallelInput()}
-                      onInput={(value) => setParallelInput(value)}
-                      label={t("work.run.parallel")}
-                    />
-                    <span class="work-run-hint">{t("work.run.parallelDescription")}</span>
+                </Show>
+                <Show when={viewMode() === "graph"}>
+                  <WorkGraph
+                    server={props.target().server}
+                    productID={selectedProduct()?.id}
+                    revision={reload()}
+                    onOpen={openItem}
+                    onAction={cardAction}
+                    hasPlan={(id) => Boolean(plansByItem().get(id))}
+                    isRunning={executingItem}
+                  />
+                </Show>
+              </Show>
+            </Show>
+            </div>
+
+            <div id="work-panel-overview" role="tabpanel" aria-labelledby="work-tab-overview" class="work-panel" classList={{ "is-hidden": workTab() !== "overview" }}>
+            <Show when={workTab() === "overview"}>
+              <Show
+                when={selectedProduct()}
+                fallback={
+                  <EmptyState
+                    icon="workspace"
+                    title={t("work.product.selectTitle")}
+                    hint={t("work.product.selectHint")}
+                  />
+                }
+              >
+                {(product) => (
+                  <div class="work-overview">
+                    <div class="work-overview-summary">
+                      <For each={WORK_STATUS_ORDER}>
+                        {(status) => (
+                          <StatusChip
+                            tone={statusTone(status)}
+                            label={`${t(statusLabelKey(status))} ${statusCounts().get(status) ?? 0}`}
+                          />
+                        )}
+                      </For>
+                      <Show when={run()}>
+                        {(current) => (
+                          <StatusChip
+                            tone={runTone(current().status)}
+                            label={t(
+                              "work.overview.runChip",
+                              current().items.filter((entry) => entry.status === "merged").length,
+                              current().items.length,
+                            )}
+                          />
+                        )}
+                      </Show>
+                    </div>
+                    <Show when={actionError()}>
+                      <ErrorBanner message={actionError()!} />
+                    </Show>
+                    <Show
+                      when={overviewEditing()}
+                      fallback={
+                        <div class="work-overview-view">
+                          <Show
+                            when={product().overview}
+                            fallback={
+                              <EmptyState
+                                icon="workspace"
+                                title={t("work.overview.empty")}
+                                hint={t("work.overview.emptyHint")}
+                              />
+                            }
+                          >
+                            <div class="work-overview-body os-scroll">
+                              <ctx.ui.Markdown text={product().overview!} class="work-overview-markdown" />
+                            </div>
+                          </Show>
+                          <div class="work-overview-actions" ref={(el) => { overviewActions = el; }}>
+                            <ctx.ui.Button size="small" variant="ghost" icon="pencil-line" onClick={startOverviewEdit}>
+                              {t("work.edit")}
+                            </ctx.ui.Button>
+                          </div>
+                        </div>
+                      }
+                    >
+                      <div class="work-overview-editor">
+                        <label class="work-run-field-label" for="work-overview-input">
+                          {t("work.product.overview")}
+                        </label>
+                        <textarea
+                          id="work-overview-input"
+                          ref={(el) => { overviewTextarea = el; }}
+                          class="work-product-textarea"
+                          value={overviewDraft()}
+                          onInput={(event) => setOverviewDraft(event.currentTarget.value)}
+                        />
+                        <span class="work-run-hint">{t("work.product.overviewHintTab")}</span>
+                        <div class="work-overview-actions">
+                          <ctx.ui.Button size="small" variant="contrast" busy={overviewSaving()} onClick={saveOverview}>
+                            {t("work.product.save")}
+                          </ctx.ui.Button>
+                          <ctx.ui.Button size="small" variant="ghost" onClick={cancelOverviewEdit}>
+                            {t("cancel")}
+                          </ctx.ui.Button>
+                        </div>
+                      </div>
+                    </Show>
                   </div>
-                  <div class="work-run-field">
-                    <ctx.ui.TextInput
-                      value={verifyInput()}
-                      onInput={(value) => setVerifyInput(value)}
-                      label={t("work.run.verify")}
-                    />
-                    <span class="work-run-hint">{t("work.run.verifyDescription")}</span>
-                  </div>
-                  <div class="work-run-field">
-                    <span class="work-run-field-label">{t("work.model.label")}</span>
-                    <ctx.ui.Menu
-                      trigger="button"
-                      icon="brain"
-                      label={modelLabel()}
-                      items={[
-                        ...(props.target().server.data.location.model.list() ?? []).map((m) => ({
-                          label: m.name,
-                          onSelect: () => setModelInput({ id: m.id, providerID: m.providerID }),
-                        })),
-                        { label: t("work.model.lastUsed"), onSelect: () => setModelInput(null) },
-                      ]}
-                    />
-                    <span class="work-run-hint">{t("work.model.description")}</span>
-                  </div>
-                  <div class="work-overview-actions">
+                )}
+              </Show>
+            </Show>
+            </div>
+
+            <div id="work-panel-settings" role="tabpanel" aria-labelledby="work-tab-settings" class="work-panel" classList={{ "is-hidden": workTab() !== "settings" }}>
+            <Show when={workTab() === "settings"}>
+              <Show
+                when={selectedProduct()}
+                fallback={
+                  <EmptyState
+                    icon="workspace"
+                    title={t("work.product.selectTitle")}
+                    hint={t("work.product.selectHint")}
+                  />
+                }
+              >
+                {(product) => (
+                <div class="work-product-settings">
+                  <Show when={settingsDirty()}>
+                    <div class="work-dirty-banner" role="status">
+                      <ctx.ui.Icon name="circle-exclamation" />
+                      <span>{t("work.settings.unsaved")}</span>
+                      <ctx.ui.Button size="small" variant="ghost" onClick={discardSettings}>
+                        {t("work.settings.discard")}
+                      </ctx.ui.Button>
+                    </div>
+                  </Show>
+                  <Show when={actionError()}>
+                    <ErrorBanner message={actionError()!} />
+                  </Show>
+
+                  <section class="work-settings-section" aria-labelledby="work-settings-product-heading">
+                    <h3 id="work-settings-product-heading" class="work-settings-heading">
+                      {t("work.settings.section.product")}
+                    </h3>
+                    <div class="work-run-field">
+                      <span class="work-run-field-label">{t("work.product.name")}</span>
+                      <ctx.ui.TextInput
+                        value={productName()}
+                        onInput={(value) => setProductName(value)}
+                        label={t("work.product.name")}
+                      />
+                    </div>
+                    <div class="work-run-field">
+                      <label class="work-run-field-label" for="work-product-overview">{t("work.product.overview")}</label>
+                      <textarea
+                        id="work-product-overview"
+                        class="work-product-textarea"
+                        value={productOverview()}
+                        onInput={(event) => setProductOverview(event.currentTarget.value)}
+                      />
+                      <span class="work-run-hint">{t("work.product.overviewHintTab")}</span>
+                    </div>
+                    <div class="work-run-field">
+                      <span class="work-run-field-label">{t("work.product.repos")}</span>
+                      <div class="work-product-repos">
+                        <For each={product().repos}>
+                          {(repo) => <span class="work-dep-label">{repo.label ?? repo.directory}</span>}
+                        </For>
+                        <Show when={product().repos.length === 0}>
+                          <span class="work-deps-empty">{t("work.product.reposEmpty")}</span>
+                        </Show>
+                      </div>
+                      <span class="work-run-hint">{t("work.product.reposHint")}</span>
+                    </div>
+                  </section>
+
+                  <section class="work-settings-section" aria-labelledby="work-settings-run-heading">
+                    <h3 id="work-settings-run-heading" class="work-settings-heading">
+                      {t("work.settings.section.run")}
+                    </h3>
+                    <div class="work-run-field">
+                      <span class="work-run-field-label">{t("work.run.base")}</span>
+                      <ctx.ui.TextInput
+                        value={baseInput()}
+                        onInput={(value) => setBaseInput(value)}
+                        label={t("work.run.base")}
+                        placeholder={t("work.run.baseHint")}
+                      />
+                      <span class="work-run-hint">{t("work.run.baseDescription")}</span>
+                    </div>
+                    <div class="work-run-field">
+                      <span class="work-run-field-label">{t("work.run.parallel")}</span>
+                      <div class="work-num-stepper">
+                        <ctx.ui.IconButton
+                          icon="minus"
+                          label={t("work.run.parallelDec")}
+                          disabled={parallelStep() <= 1}
+                          onClick={() => setParallelInput(String(parallelStep() - 1))}
+                        />
+                        <ctx.ui.TextInput
+                          value={parallelInput()}
+                          onInput={(value) => setParallelInput(value)}
+                          label={t("work.run.parallel")}
+                        />
+                        <ctx.ui.IconButton
+                          icon="plus"
+                          label={t("work.run.parallelInc")}
+                          disabled={parallelStep() >= 8}
+                          onClick={() => setParallelInput(String(parallelStep() + 1))}
+                        />
+                      </div>
+                      <span class="work-run-hint">{t("work.run.parallelDescription")}</span>
+                    </div>
+                    <div class="work-run-field">
+                      <span class="work-run-field-label">{t("work.run.verify")}</span>
+                      <ctx.ui.TextInput
+                        value={verifyInput()}
+                        onInput={(value) => setVerifyInput(value)}
+                        label={t("work.run.verify")}
+                      />
+                      <span class="work-run-hint">{t("work.run.verifyDescription")}</span>
+                    </div>
+                  </section>
+
+                  <section class="work-settings-section is-model" aria-labelledby="work-settings-model-heading">
+                    <h3 id="work-settings-model-heading" class="work-settings-heading">
+                      {t("work.model.label")}
+                      <span class="work-settings-badge">{t("work.settings.modelNote")}</span>
+                    </h3>
+                    <div class="work-run-field">
+                      <ctx.ui.Button icon="brain" onClick={() => void pickModel()}>
+                        {modelLabel()}
+                      </ctx.ui.Button>
+                      <span class="work-run-hint">{t("work.model.description")}</span>
+                    </div>
+                  </section>
+
+                  <div class="work-settings-footer">
                     <ctx.ui.Button
                       size="small"
                       variant="contrast"
@@ -1675,8 +2020,7 @@ export function WorkBody(props: {
                     >
                       {t("work.product.save")}
                     </ctx.ui.Button>
-                  </div>
-                  <div class="work-danger">
+                    <div class="work-bar-gap" />
                     <ctx.ui.Button
                       size="small"
                       variant="ghost"
@@ -1688,9 +2032,10 @@ export function WorkBody(props: {
                     </ctx.ui.Button>
                   </div>
                 </div>
-              )}
+                )}
+              </Show>
             </Show>
-          </Show>
+            </div>
         </Show>
 
         <Show when={selectedID()}>
@@ -1708,11 +2053,19 @@ export function WorkBody(props: {
               <div class="work-detail">
                 <div class="work-detail-head">
                   <ctx.ui.IconButton icon="arrow-left" label={t("work.back")} onClick={closeDetail} />
-                  <h2 class="work-detail-title">{current().item.title}</h2>
-                  <Show
-                    when={activePlan()}
-                    fallback={<span class="work-run-hint">{t("work.execute.planFirst")}</span>}
-                  >
+                  <h2 class="work-detail-title" tabIndex={-1} ref={detailTitleRef}>{current().item.title}</h2>
+                  <Show when={current().plan?.status === "done" && current().item.status === "doing"}>
+                    <ctx.ui.Button
+                      size="small"
+                      variant="contrast"
+                      icon="circle-check"
+                      disabled={statusSaving()}
+                      onClick={() => void changeStatus("done")}
+                    >
+                      {t("work.accept")}
+                    </ctx.ui.Button>
+                  </Show>
+                  <Show when={activePlan()}>
                     {(plan) => {
                       const pending = pendingDeps(current().item);
                       const button = (
@@ -1735,53 +2088,37 @@ export function WorkBody(props: {
                       ) : button;
                     }}
                   </Show>
-                  <Show when={pendingDeps(current().item).length > 0}>
-                    <ctx.ui.Tooltip value={t("work.plan.blocked", pendingDeps(current().item).join(", "))}>
-                      <ctx.ui.Button
-                        size="small"
-                        variant="neutral"
-                        icon="brain"
-                        disabled
-                        busy={planning()}
-                        onClick={() => planDetail(current())}
-                      >
-                        {t("work.plan")}
-                      </ctx.ui.Button>
-                    </ctx.ui.Tooltip>
+                  <Show
+                    when={
+                      !activePlan() &&
+                      !(current().plan?.status === "done" && current().item.status === "doing")
+                    }
+                  >
+                    <span class="work-run-hint">{t("work.execute.planFirst")}</span>
                   </Show>
-                  <Show when={pendingDeps(current().item).length === 0}>
-                    <ctx.ui.Button
-                      size="small"
-                      variant="neutral"
-                      icon="brain"
-                      busy={planning()}
-                      onClick={() => planDetail(current())}
-                    >
-                      {t("work.plan")}
-                    </ctx.ui.Button>
-                  </Show>
-                  <Show when={current().plan?.status === "done" && current().item.status === "doing"}>
-                    <ctx.ui.Button
-                      size="small"
-                      variant="contrast"
-                      icon="circle-check"
-                      disabled={statusSaving()}
-                      onClick={() => void changeStatus("done")}
-                    >
-                      {t("work.accept")}
-                    </ctx.ui.Button>
-                  </Show>
-                  <ctx.ui.Button size="small" variant="neutral" icon="pencil-line" onClick={startEdit}>
-                    {t("work.edit")}
-                  </ctx.ui.Button>
-                  <ctx.ui.Button size="small" variant="neutral" icon="models" onClick={() => openAiEdit(current())}>
-                    {t("work.ai.edit.button")}
-                  </ctx.ui.Button>
-                  <ctx.ui.IconButton
-                    icon="trash"
-                    label={t("work.item.delete")}
-                    disabled={deleting()}
-                    onClick={() => void deleteItem(current().item)}
+                  <ctx.ui.Menu
+                    label={t("work.detail.more")}
+                    items={[
+                      {
+                        label: t("work.plan"),
+                        icon: "brain",
+                        disabled: pendingDeps(current().item).length > 0 || planning(),
+                        onSelect: () => planDetail(current()),
+                      },
+                      { label: t("work.edit"), icon: "pencil-line", onSelect: startEdit },
+                      {
+                        label: t("work.ai.edit.button"),
+                        icon: "models",
+                        onSelect: () => openAiEdit(current()),
+                      },
+                      { type: "separator" },
+                      {
+                        label: t("work.item.delete"),
+                        icon: "trash",
+                        disabled: deleting(),
+                        onSelect: () => void deleteItem(current().item),
+                      },
+                    ]}
                   />
                 </div>
 
@@ -1805,6 +2142,12 @@ export function WorkBody(props: {
                   <span>
                     {t("work.detail.product")}: {current().product.name}
                   </span>
+                  <Show when={current().product.repos.length > 0}>
+                    <span>
+                      {t("work.detail.repo")}:{" "}
+                      {current().product.repos.map((repo) => repo.label ?? repo.directory).join(", ")}
+                    </span>
+                  </Show>
                   <ctx.ui.Menu
                     trigger="button"
                     icon="status"
@@ -1989,9 +2332,10 @@ export function WorkBody(props: {
                       label={t("work.detail.title")}
                       invalid={!editTitle().trim()}
                     />
+                    <label class="work-sr-only" for="work-detail-body">{t("work.detail.body")}</label>
                     <textarea
+                      id="work-detail-body"
                       value={editBody()}
-                      aria-label={t("work.detail.body")}
                       placeholder={t("work.detail.bodyHint")}
                       onInput={(event) => setEditBody(event.currentTarget.value)}
                     />
