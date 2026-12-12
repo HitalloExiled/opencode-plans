@@ -187,19 +187,27 @@
 .play-icon svg { transform: rotate(-90deg); width: 20px; height: 20px; }
 /* The "A executar" chip: the run glyph (▼ rotated to ▶) in the run color, at chip size. */
 .work-chip-run svg { transform: rotate(-90deg); width: 14px; height: 14px; color: var(--v2-state-fg-success); }
-.work-view-switch { display: flex; align-items: center; gap: 4px; }
-/* View toggles: the plans-panel toggle language, with the pressed state exposed. */
+/* View switch: the segmented-box pattern from the stats rate card (.stats-chart-seg). */
+.work-view-switch {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-02);
+  border-radius: 7px;
+}
 .work-view-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  appearance: none;
   border: 0;
   background: transparent;
   color: var(--v2-text-text-muted);
-  padding: 4px 9px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-family: inherit;
+  font: inherit;
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 5px;
   cursor: pointer;
 }
 .work-view-toggle:hover { color: var(--v2-text-text-base); background: var(--v2-overlay-simple-overlay-hover); }
