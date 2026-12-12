@@ -154,7 +154,7 @@ export function WorkGraph(props: {
     if (!dependency || !dependent) return undefined;
     const x1 = dependency.x + GRAPH_NODE_WIDTH;
     const y1 = dependency.y + GRAPH_NODE_HEIGHT / 2;
-    const x2 = dependent.x - 6;
+    const x2 = dependent.x - 16;
     const y2 = dependent.y + GRAPH_NODE_HEIGHT / 2;
     const bend = Math.max(24, Math.min(80, (x2 - x1) / 2));
     return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
@@ -376,7 +376,7 @@ export function WorkGraph(props: {
                         <marker
                           id="work-graph-arrow"
                           viewBox="0 0 10 10"
-                          refX="9.5"
+                          refX="0"
                           refY="5"
                           markerWidth="11"
                           markerHeight="11"
@@ -388,7 +388,7 @@ export function WorkGraph(props: {
                         <marker
                           id="work-graph-arrow-implicit"
                           viewBox="0 0 10 10"
-                          refX="9.5"
+                          refX="0"
                           refY="5"
                           markerWidth="11"
                           markerHeight="11"
@@ -400,7 +400,7 @@ export function WorkGraph(props: {
                         <marker
                           id="work-graph-arrow-ghost"
                           viewBox="0 0 10 10"
-                          refX="9.5"
+                          refX="0"
                           refY="5"
                           markerWidth="11"
                           markerHeight="11"
@@ -412,7 +412,7 @@ export function WorkGraph(props: {
                         <marker
                           id="work-graph-arrow-invalid"
                           viewBox="0 0 10 10"
-                          refX="9.5"
+                          refX="0"
                           refY="5"
                           markerWidth="11"
                           markerHeight="11"
@@ -488,7 +488,7 @@ export function WorkGraph(props: {
                                   <path
                                     class="work-graph-ghost"
                                     classList={{ "is-invalid": linkInvalid() }}
-                                    d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${current_().x - bend} ${current_().y}, ${current_().x} ${current_().y}`}
+                                    d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${current_().x - bend} ${current_().y}, ${current_().x - 11} ${current_().y}`}
                                     marker-end={
                                       linkInvalid()
                                         ? "url(#work-graph-arrow-invalid)"
