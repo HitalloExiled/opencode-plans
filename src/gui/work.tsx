@@ -849,6 +849,27 @@ export function WorkBody(props: {
     return models.find((m) => m.id === model.id)?.name ?? model.id;
   });
 
+  /** Opens the app's searchable model picker (a dialog, not a full-screen menu) and pins the choice. */
+  const pickModel = async () => {
+    const models = props.target().server.data.location.model.list() ?? [];
+    const picked = await ctx.dialogs.select<string>({
+      title: t("work.model.label"),
+      placeholder: t("work.model.searchPlaceholder"),
+      current: modelInput()?.id ?? "",
+      options: [
+        ...models.map((m) => ({ title: m.name, value: m.id })),
+        { title: t("work.model.lastUsed"), value: "" },
+      ],
+    });
+    if (picked === undefined) return;
+    if (picked === "") {
+      setModelInput(null);
+      return;
+    }
+    const model = models.find((m) => m.id === picked);
+    if (model) setModelInput({ id: model.id, providerID: model.providerID });
+  };
+
   /** Unsaved drafts: the Configurações tab shows a dot while any field differs from the product. */
   const settingsDirty = createMemo(() => {
     const product = selectedProduct();
@@ -1983,18 +2004,9 @@ export function WorkBody(props: {
                       <span class="work-settings-badge">{t("work.settings.modelNote")}</span>
                     </h3>
                     <div class="work-run-field">
-                      <ctx.ui.Menu
-                        trigger="button"
-                        icon="brain"
-                        label={modelLabel()}
-                        items={[
-                          ...(props.target().server.data.location.model.list() ?? []).map((m) => ({
-                            label: m.name,
-                            onSelect: () => setModelInput({ id: m.id, providerID: m.providerID }),
-                          })),
-                          { label: t("work.model.lastUsed"), onSelect: () => setModelInput(null) },
-                        ]}
-                      />
+                      <ctx.ui.Button icon="brain" onClick={() => void pickModel()}>
+                        {modelLabel()}
+                      </ctx.ui.Button>
                       <span class="work-run-hint">{t("work.model.description")}</span>
                     </div>
                   </section>
