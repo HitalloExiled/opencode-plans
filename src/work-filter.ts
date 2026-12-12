@@ -4,11 +4,14 @@
  */
 
 import type { WorkGroup } from "./gui/contract.js";
+import { pendingDeps } from "./work-graph.js";
 
 /**
  * Which cards to keep by plan state — the same base as the card's primary
  * action: without an active plan the card is plannable, with one it is
- * executable. The two states are complementary.
+ * executable. Plannable also follows the Plan button's gating rule: an item
+ * is plannable only when its dependencies have been executed (none pending).
+ * The two states are complementary.
  */
 export type PlanStateFilter = "all" | "plannable" | "executable";
 
@@ -35,9 +38,12 @@ export function filterWorkGroups(
       items: group.items.filter((item) => {
         if (filters.agentOnly && item.origin !== "agent") return false;
         if (!filters.showDropped && item.status === "dropped") return false;
-        const planned = hasPlan(item.id);
-        if (filters.planState === "plannable" && planned) return false;
-        if (filters.planState === "executable" && !planned) return false;
+        if (filters.planState === "executable" && !hasPlan(item.id)) return false;
+        if (filters.planState === "plannable") {
+          if (hasPlan(item.id)) return false;
+          // Mirror the Plan button: it stays disabled while dependencies are pending.
+          if (pendingDeps(item).length > 0) return false;
+        }
         return true;
       }),
     }))

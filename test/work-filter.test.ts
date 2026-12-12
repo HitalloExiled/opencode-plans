@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { filterWorkGroups, type HasActivePlan } from "../src/work-filter";
-import type { Product, WorkGroup, WorkItem } from "../src/gui/contract";
+import type { Product, WorkBlocker, WorkGroup, WorkItem } from "../src/gui/contract";
 
 const product = (id: string): Product => ({
   id,
@@ -15,6 +15,7 @@ const item = (
   origin: "user" | "agent",
   productID = "p1",
   status: WorkItem["status"] = "backlog",
+  blockedBy: readonly WorkBlocker[] = [],
 ): WorkItem => ({
   id,
   productID,
@@ -24,8 +25,11 @@ const item = (
   origin,
   createdAt: "",
   updatedAt: "",
-  blockedBy: [],
+  blockedBy,
 });
+
+/** A dependency in the shape the gating rule reads. */
+const dep = (title: string, status: WorkItem["status"]): WorkBlocker => ({ title, status });
 
 const group = (id: string, items: WorkItem[]): WorkGroup => ({ product: product(id), items });
 
@@ -105,5 +109,38 @@ describe("filterWorkGroups", () => {
     const filtered = filterWorkGroups(groups, { agentOnly: false, showDropped: false, planState: "executable" }, somePlans(["a"]));
     expect(filtered).toHaveLength(1);
     expect(filtered[0]!.product.id).toBe("p1");
+  });
+
+  test("plannable excludes cards whose dependencies are still pending", () => {
+    const groups = [
+      group("p1", [
+        item("a", "user", "p1", "backlog", [dep("x", "backlog")]), // pending dep → excluded
+        item("b", "user", "p1", "backlog", [dep("x", "done")]), // dep executed → kept
+        item("c", "user", "p1", "backlog", [dep("x", "dropped")]), // dep terminal → kept
+        item("d", "user"), // no deps at all → kept
+      ]),
+    ];
+    expect(
+      ids(filterWorkGroups(groups, { agentOnly: false, showDropped: false, planState: "plannable" }, noPlans)),
+    ).toEqual(["b", "c", "d"]);
+  });
+
+  test("pending deps do not take a planned card out of executable", () => {
+    const groups = [group("p1", [item("a", "user", "p1", "doing", [dep("x", "backlog")])])];
+    expect(
+      ids(filterWorkGroups(groups, { agentOnly: false, showDropped: false, planState: "executable" }, somePlans(["a"]))),
+    ).toEqual(["a"]);
+  });
+
+  test("dependency gating composes with the other filters", () => {
+    const groups = [
+      group("p1", [
+        item("a", "agent", "p1", "backlog", [dep("x", "doing")]), // agent + pending deps → excluded from plannable
+        item("b", "agent"), // agent, no deps → kept
+      ]),
+    ];
+    expect(
+      ids(filterWorkGroups(groups, { agentOnly: true, showDropped: false, planState: "plannable" }, noPlans)),
+    ).toEqual(["b"]);
   });
 });
