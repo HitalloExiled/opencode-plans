@@ -39,7 +39,7 @@ import {
 import { useT } from "./i18n";
 import { executionFor, planTarget } from "./execution";
 import { errorMessage } from "./errors";
-import { filterWorkGroups } from "../work-filter";
+import { filterWorkGroups, type PlanStateFilter } from "../work-filter";
 import { isTerminalWorkStatus, pendingDeps } from "../work-graph";
 import { planProgressOf } from "../work-progress";
 import { planWorkItem } from "./plan-item";
@@ -185,6 +185,12 @@ export function WorkBody(props: {
   const [actionError, setActionError] = createSignal<string | null>(null);
   const [agentOnly, setAgentOnly] = createSignal(false);
   const [showDropped, setShowDropped] = createSignal(false);
+  // Plan-state filter: plannable (no active plan) and executable (with one) are
+  // complementary, so a single signal keeps them mutually exclusive; clicking
+  // the active chip returns to "all".
+  const [planState, setPlanState] = createSignal<PlanStateFilter>("all");
+  const togglePlanState = (state: PlanStateFilter) =>
+    setPlanState((current) => (current === state ? "all" : state));
   const [placing, setPlacing] = createSignal(false);
   const [run, setRun] = createSignal<RunView | null>(null);
   const [preflight, setPreflight] = createSignal<PreflightView | null>(null);
@@ -469,7 +475,11 @@ export function WorkBody(props: {
   });
 
   const visibleGroups = createMemo(() =>
-    filterWorkGroups(productGroups(), { agentOnly: agentOnly(), showDropped: showDropped() }),
+    filterWorkGroups(
+      productGroups(),
+      { agentOnly: agentOnly(), showDropped: showDropped(), planState: planState() },
+      (id) => plansByItem().has(id),
+    ),
   );
   const total = createMemo(() => visibleGroups().reduce((sum, group) => sum + group.items.length, 0));
   const hasAgentItems = createMemo(() =>
@@ -1295,6 +1305,24 @@ export function WorkBody(props: {
                     onClick={() => setShowDropped((value) => !value)}
                   >
                     {t("work.filter.dropped")}
+                  </ctx.ui.Button>
+                </Show>
+                <Show when={viewMode() !== "graph"}>
+                  <ctx.ui.Button
+                    size="small"
+                    variant={planState() === "plannable" ? "neutral" : "ghost"}
+                    icon="brain"
+                    onClick={() => togglePlanState("plannable")}
+                  >
+                    {t("work.filter.toPlan")}
+                  </ctx.ui.Button>
+                  <ctx.ui.Button
+                    size="small"
+                    variant={planState() === "executable" ? "neutral" : "ghost"}
+                    icon="fill-triangle-down"
+                    onClick={() => togglePlanState("executable")}
+                  >
+                    {t("work.filter.toExecute")}
                   </ctx.ui.Button>
                 </Show>
                 <div class="work-bar-gap" />
