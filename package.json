@@ -22,10 +22,10 @@
     "opencode-shared": "github:HitalloExiled/opencode-shared#1c438493aad3f9eeb0b494e1a149b3bfe8ac07f1"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.2.0",
-    "@opencode/schema": "2.2.0",
+    "@opencode/plugin": "2.5.1",
+    "@opencode/schema": "2.5.1",
     "@types/node": "24.12.2",
-    "effect": "4.0.1",
+    "effect": "4.1.0",
     "sass": "1.83.4",
     "solid-js": "1.9.18",
     "typescript": "5.8.2",

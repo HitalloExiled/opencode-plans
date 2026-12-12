@@ -1,10 +1,11 @@
 /**
- * Window-side registration for the Plans side panel, the titlebar pill and the
- * composer pill.
+ * Window-side registration for the Plans side panel and the global surface.
  *
- * The panel is a side tab (one per session). The global surface is the pill in
- * the timeline's title row: it shows the active plan count and opens the
- * all-plans overlay, fixed over the window. No keyboard shortcuts.
+ * The panel is a side tab (one per session). The location menu carries a single
+ * "Plans" entry that opens the side panel; the overlay (products and plans
+ * screens) is opened by the header pill and mounts on `window.bottom` — a
+ * single, always-mounted instance — because the menu slot unmounts when the
+ * menu closes. No keyboard shortcuts.
  *
  * The composer pill is the quick path: it appears above the composer when the
  * session is idle with an active plan and runs that plan in one click.
@@ -13,7 +14,7 @@
 import type { SetupContext } from "@opencode/plugin/gui";
 import { ComposerPill, Slot, Style } from "@opencode/plugin/gui";
 import { registerSidePanel } from "opencode-shared/gui";
-import { PlansPill } from "./launcher";
+import { PlansMenuEntry, PlansOverlayMount, PlansPill } from "./launcher";
 import { createPlanPill, PLAY_ICON_CSS } from "./pill";
 import { PlansView } from "./view";
 
@@ -35,13 +36,26 @@ export function setup(ctx: SetupContext<never>): () => void {
     view: ({ session }) => <PlansView session={session} />,
   });
 
-  // The entry is a pill in the timeline's title row (session.header), next to
-  // the other plugins' pills. The overlay rides the same slot item, fixed over
-  // the window, so there is no second mount point.
+  // The entries are items in the project/location menu (the host mounts that
+  // slot inside the menu, only while it is open); they open the side panel.
+  // The overlay mounts separately on window.bottom — a single, always-mounted
+  // instance — and the header pill below is what opens it.
+  ctx.add(Slot, {
+    at: "session.location.menu",
+    render: (input) => <PlansMenuEntry session={input.session} />,
+  });
+
+  // The header entry is the two-segment selector in the timeline's title row
+  // (session.header), next to the other plugins' pills; it opens the overlay.
   ctx.add(Slot, {
     at: "session.header",
     order: -10,
     render: (input) => <PlansPill active={input.active} />,
+  });
+
+  ctx.add(Slot, {
+    at: "window.bottom",
+    render: () => <PlansOverlayMount />,
   });
 
   const pill = createPlanPill(ctx);
