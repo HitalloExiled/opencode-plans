@@ -6,14 +6,17 @@
  *
  * Projects are de-duplicated by directory so the listbox keeps a single
  * aria-selected option. The list is a real listbox: one tab stop, arrow keys
- * move the active option (aria-activedescendant), Enter/Space commits it. On the
- * desktop a "Browse folder" button opens the app's native directory picker; on
- * the web (no ctx.desktop) the manual path field is the fallback.
+ * move the active option (aria-activedescendant), Enter/Space commits it.
+ * "Browse folder" opens the shared server-aware directory browser — the same
+ * mechanism OpenCode uses when adding a project on a server — so it lists the
+ * server's filesystem, not the local OS browser (whose paths do not map to
+ * server/sandbox projects). The manual path field is always available as a
+ * fallback.
  */
 
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { Context, ServerRef } from "@opencode/plugin/gui";
-import { ErrorBanner, LoadingRow } from "opencode-shared/gui";
+import { DirectoryBrowser, ErrorBanner, LoadingRow } from "opencode-shared/gui";
 import { errorMessage } from "./errors";
 import { useT } from "./i18n";
 import projectPickerCss from "./project-picker.scss?inline";
@@ -37,15 +40,12 @@ export type ProjectPickerProps = {
 
 export function ProjectPicker(props: ProjectPickerProps) {
   const t = useT();
-  // Desktop-only native picker; undefined on the web.
-  const desktop = props.ctx.desktop;
   const [projects, setProjects] = createSignal<HostProject[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [query, setQuery] = createSignal("");
   const [manual, setManual] = createSignal("");
   const [selected, setSelected] = createSignal<string | undefined>(props.initial);
   const [busy, setBusy] = createSignal(false);
-  const [picking, setPicking] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // Keyboard cursor inside the listbox (aria-activedescendant target).
   const [activeIndex, setActiveIndex] = createSignal(0);
@@ -119,19 +119,32 @@ export function ProjectPicker(props: ProjectPickerProps) {
     selectDirectory(path);
   };
 
-  // Desktop: the app's native directory picker. Returns the chosen absolute path.
-  const browse = async () => {
-    if (!desktop || picking()) return;
-    setPicking(true);
-    setError(null);
-    try {
-      const [folder] = (await desktop.pick({ directory: true, title: t("work.plan.dialog.browseTitle") })) ?? [];
-      if (folder) selectDirectory(folder);
-    } catch (cause: unknown) {
-      setError(errorMessage(cause));
-    } finally {
-      setPicking(false);
-    }
+  // Server-aware folder browser: lists the server's filesystem through the
+  // shared DirectoryBrowser (the mechanism OpenCode uses to add a project on a
+  // server), so it works for remote/sandbox projects too — the local OS browser
+  // returns machine-local paths that do not map to server projects.
+  const browse = () => {
+    props.ctx.dialogs.open((dialog) => (
+      <DirectoryBrowser
+        server={props.server}
+        title={t("work.plan.dialog.browseTitle")}
+        start={selected() ?? projects()[0]?.directory}
+        labels={{
+          recent: t("work.plan.dialog.browserRecent"),
+          folders: t("work.plan.dialog.browserFolders"),
+          location: t("work.plan.dialog.browserLocation"),
+          empty: t("work.plan.dialog.browserEmpty"),
+          loading: t("work.loading"),
+          select: t("work.plan.dialog.browserSelect"),
+          cancel: t("cancel"),
+        }}
+        onSelect={(directory) => {
+          selectDirectory(directory);
+          dialog.close();
+        }}
+        onCancel={() => dialog.close()}
+      />
+    ));
   };
 
   const onListKeyDown = (event: KeyboardEvent) => {
@@ -213,36 +226,21 @@ export function ProjectPicker(props: ProjectPickerProps) {
         </Show>
       </div>
 
-      <Show
-        when={desktop}
-        fallback={
-          <div class="project-picker-add">
-            <props.ctx.ui.TextInput
-              value={manual()}
-              onInput={(value) => setManual(value)}
-              onSubmit={chooseManual}
-              label={t("work.plan.dialog.path")}
-              placeholder={t("work.plan.dialog.pathHint")}
-            />
-            <props.ctx.ui.Button size="small" variant="neutral" icon="plus" disabled={!manual().trim()} onClick={chooseManual}>
-              {t("work.plan.dialog.addPath")}
-            </props.ctx.ui.Button>
-          </div>
-        }
-      >
-        <div class="project-picker-add">
-          <props.ctx.ui.Button
-            size="small"
-            variant="neutral"
-            icon="folder"
-            busy={picking()}
-            disabled={picking()}
-            onClick={browse}
-          >
-            {t("work.plan.dialog.browse")}
-          </props.ctx.ui.Button>
-        </div>
-      </Show>
+      <div class="project-picker-add">
+        <props.ctx.ui.TextInput
+          value={manual()}
+          onInput={(value) => setManual(value)}
+          onSubmit={chooseManual}
+          label={t("work.plan.dialog.path")}
+          placeholder={t("work.plan.dialog.pathHint")}
+        />
+        <props.ctx.ui.Button size="small" variant="neutral" icon="plus" disabled={!manual().trim()} onClick={chooseManual}>
+          {t("work.plan.dialog.addPath")}
+        </props.ctx.ui.Button>
+        <props.ctx.ui.Button size="small" variant="neutral" icon="folder" onClick={browse}>
+          {t("work.plan.dialog.browse")}
+        </props.ctx.ui.Button>
+      </div>
 
       {/* Always-present live region so the first selection is announced too. */}
       <div class="project-picker-selected" role="status" aria-live="polite">
