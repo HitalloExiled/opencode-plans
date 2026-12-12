@@ -1,55 +1,113 @@
 /**
- * The global plans surface: project-menu entries and the large overlay they
- * open.
+ * The global plans surface: project-menu entries, the header selector pill and
+ * the overlay they open.
  *
- * The entries are `session.location.menu` items — the host mounts that slot
- * inside the project/location menu, only while the menu is open — so the
- * overlay cannot ride them. It mounts on a `window.bottom` slot item instead:
- * a single, always-mounted instance, portaled over the window with the shared
- * `WorkBody`/`PlansBody`. Each entry opens the overlay on its screen; plans
- * and products are distinct entities (a plan may or may not belong to a
- * product's work item), so they stay separate entries.
+ * The menu entries are `session.location.menu` items that open the side panel;
+ * the overlay cannot ride them because the host mounts that slot inside the
+ * menu, only while the menu is open. It mounts on a `window.bottom` slot item
+ * instead: a single, always-mounted instance, portaled over the window with
+ * the shared `WorkBody`/`PlansBody`. The header pill (`session.header`) opens
+ * the overlay on its screen; plans and products are distinct entities (a plan
+ * may or may not belong to a product's work item), so they stay separate.
  *
- * The overlay is ours, not `ctx.ui.Dialog`: the host caps dialogs at 980×600,
- * and this one is capped at 900×640, keeping a 10px gutter on smaller windows.
- * Esc, outside click, focus and scroll lock are handled here, following the
- * plan editor's overlay.
+ * The overlay fills the main column — from the sidebar's right edge to the
+ * window edge, full height — like a chat view with no panels open. It is ours,
+ * not `ctx.ui.Dialog`: Esc and focus are handled here, following the plan
+ * editor's overlay.
  */
 
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { usePlugin } from "@opencode/plugin/gui";
+import { usePlugin, type SessionRef } from "@opencode/plugin/gui";
 import { ServerSelect, useServerSelection, type ServerSelection } from "opencode-shared/gui";
 import { PlansRpc, type Product } from "./contract";
 import { useT } from "./i18n";
 import { globalTarget } from "./page";
-import { closePlansOverlay, openPlansOverlay, overlayMode, plansOverlayOpen } from "./overlay-state";
+import { closePlansOverlay, openPlansOverlay, overlayMode, plansOverlayOpen, type OverlayMode } from "./overlay-state";
 import type { PlansTarget } from "./view";
 import { PlansBody } from "./view";
-import { WorkBody, workWideMode, openWorkTab } from "./work";
+import { WorkBody, openWorkTab } from "./work";
 import { openProductDialog } from "./product-dialog";
 import { productSelection } from "./product-selection";
 import launcherCss from "./launcher.scss?inline";
 
 const CSS = launcherCss;
 
+/**
+ * The overlay's left edge: the docked sidebar's right edge, measured from the
+ * host's `vertical-tabs-sidebar` element (0 when the sidebar is hidden). The
+ * sidebar's width is dynamic (resize, collapse), so a ResizeObserver tracks it.
+ */
+function useColumnLeft(): () => number {
+  const [left, setLeft] = createSignal(0);
+  onMount(() => {
+    const aside = document.querySelector('[data-slot="vertical-tabs-sidebar"]');
+    const measure = (): void => {
+      setLeft(aside instanceof HTMLElement ? aside.getBoundingClientRect().width : 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (aside instanceof HTMLElement) observer.observe(aside);
+    window.addEventListener("resize", measure);
+    onCleanup(() => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    });
+  });
+  return left;
+}
+
 const close = (): void => {
   closePlansOverlay();
 };
 
 /**
- * The project-menu entries: one per overlay screen. Clicking opens the
- * overlay on that screen. Icons match the screens ("workspace" for products,
- * "checklist" for plans).
+ * The project-menu entry: a row in the location menu that opens the side panel.
+ * The side panel is the plans screen — products have no panel of their own —
+ * so there is no products entry here; products live in the overlay's work
+ * screen, opened by the header pill's "Produtos" segment.
  */
-export function PlansMenuEntry() {
+export function PlansMenuEntry(props: { session: SessionRef }) {
   const ctx = usePlugin();
   const t = useT();
   return (
-    <>
-      <ctx.ui.MenuItem label={t("menu.product")} icon="workspace" onSelect={() => openPlansOverlay("work")} />
-      <ctx.ui.MenuItem label={t("menu.plans")} icon="checklist" onSelect={() => openPlansOverlay("plans")} />
-    </>
+    <ctx.ui.MenuItem
+      label={t("menu.plans")}
+      icon="checklist"
+      onSelect={() => ctx.layout.open(`${ctx.id}:plans`, props.session)}
+    />
+  );
+}
+
+/**
+ * The session header entry: the two-segment selector (Produtos | Planos),
+ * keeping the product rename. Clicking a segment opens the overlay on that
+ * screen; with it open, the segment moves the body. Mounted in the timeline's
+ * title row.
+ */
+export function PlansPill(props: { active: boolean }) {
+  const ctx = usePlugin();
+  const t = useT();
+  const modes: readonly { mode: OverlayMode; label: string }[] = [
+    { mode: "work", label: t("menu.product") },
+    { mode: "plans", label: t("menu.plans") },
+  ];
+  return (
+    <Show when={props.active}>
+      <div class="plans-nav" role="group" aria-label={t("page.title")}>
+        <For each={modes}>
+          {(entry) => (
+            <ctx.ui.Button
+              size="small"
+              variant={overlayMode() === entry.mode ? "neutral" : "ghost-muted"}
+              onClick={() => openPlansOverlay(entry.mode)}
+            >
+              {entry.label}
+            </ctx.ui.Button>
+          )}
+        </For>
+      </div>
+    </Show>
   );
 }
 
@@ -209,17 +267,17 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void; sel
     }
   };
 
+  const columnLeft = useColumnLeft();
+
   return (
-    <div class="plans-modal-scrim" onClick={() => props.onClose()}>
+    <div class="plans-modal-scrim" style={{ left: `${columnLeft()}px` }}>
       <div
         ref={panel}
         class="plans-modal"
-        classList={{ "is-board": overlayMode() === "work" && workWideMode() }}
         role="dialog"
         aria-modal="true"
         aria-label={t("page.title")}
         tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={trapTab}
       >
         <div class="plans-modal-head">
