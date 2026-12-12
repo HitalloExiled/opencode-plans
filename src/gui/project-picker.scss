@@ -40,11 +40,6 @@
   }
 }
 
-/* Live region for the confirmed selection; always present so aria-live fires. */
-.project-picker-selected {
-  min-height: 14px;
-}
-
 .project-picker-row-name {
   font-size: 12px;
   font-weight: 600;
@@ -55,23 +50,6 @@
   font-size: 10.5px;
   color: var(--v2-text-text-muted);
   overflow-wrap: anywhere;
-}
-
-.project-picker-add {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-
-  > :first-child {
-    flex: 1;
-    min-width: 0;
-  }
-}
-
-.project-picker-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
 }
 
 .project-picker-empty {
