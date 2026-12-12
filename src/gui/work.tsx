@@ -62,6 +62,8 @@ export const workView = viewMode;
 export type WorkTab = "items" | "overview" | "settings";
 /** A real tablist: all three screens are tabs; the active one is always visible. */
 const WORK_TABS: readonly WorkTab[] = ["items", "overview", "settings"];
+/** Each tab's icon — the session-tab design pairs an icon with the label. */
+const WORK_TAB_ICON = { items: "checklist", overview: "workspace", settings: "settings-gear" } as const;
 const [workTab, setWorkTab] = createSignal<WorkTab>("items");
 
 /** A tab requested programmatically (product creation); the restore effect honors it. */
@@ -1207,6 +1209,7 @@ export function WorkBody(props: {
                     onClick={() => setWorkTab(entry)}
                     onKeyDown={(event) => onTabKeyDown(event, entry)}
                   >
+                    <ctx.ui.Icon name={WORK_TAB_ICON[entry]} size="normal" />
                     {t(`work.tab.${entry}`)}
                     <Show when={entry === "settings" && settingsDirty()}>
                       <span class="work-tab-dot" aria-hidden="true" />
@@ -1218,7 +1221,7 @@ export function WorkBody(props: {
             </div>
           </div>
 
-            <div id="work-panel-items" role="tabpanel" aria-labelledby="work-tab-items" class="work-panel">
+            <div id="work-panel-items" role="tabpanel" aria-labelledby="work-tab-items" class="work-panel" classList={{ "is-hidden": workTab() !== "items" }}>
             <Show when={workTab() === "items"}>
               <div class="work-toolbar">
                 <div class="work-view-switch" role="group" aria-label={t("work.view.label")}>
@@ -1770,7 +1773,7 @@ export function WorkBody(props: {
             </Show>
             </div>
 
-            <div id="work-panel-overview" role="tabpanel" aria-labelledby="work-tab-overview" class="work-panel">
+            <div id="work-panel-overview" role="tabpanel" aria-labelledby="work-tab-overview" class="work-panel" classList={{ "is-hidden": workTab() !== "overview" }}>
             <Show when={workTab() === "overview"}>
               <Show
                 when={selectedProduct()}
@@ -1863,7 +1866,7 @@ export function WorkBody(props: {
             </Show>
             </div>
 
-            <div id="work-panel-settings" role="tabpanel" aria-labelledby="work-tab-settings" class="work-panel">
+            <div id="work-panel-settings" role="tabpanel" aria-labelledby="work-tab-settings" class="work-panel" classList={{ "is-hidden": workTab() !== "settings" }}>
             <Show when={workTab() === "settings"}>
               <Show
                 when={selectedProduct()}

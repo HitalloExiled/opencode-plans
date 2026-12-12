@@ -67,29 +67,56 @@
 .work-progress-label { flex: 0 0 auto; font-size: 10px; color: var(--v2-text-text-muted); font-variant-numeric: tabular-nums; }
 .work-progress-doing { flex: 1 1 auto; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--v2-text-text-faint); }
 .work-product-head { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--v2-border-border-muted); }
-.work-tabs { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; flex-wrap: wrap; }
-/* Underline tabs (the tablist pattern): muted text, the active tab carries the accent underline. */
+/* Tabs mirror OpenCode's session tabs: rounded pills (icon + label) on the deep background, a thin separator
+   between neighbouring pills that hides next to the active one, and the active pill in brighter text. */
+.work-tabs { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .work-tab {
+  --tab-base: var(--v2-background-bg-deep);
+  --tab-overlay: transparent;
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
-  background: transparent;
-  padding: 7px 12px;
-  font-size: 12.5px;
-  font-weight: 500;
+  border-radius: 6px;
+  background: linear-gradient(var(--tab-overlay), var(--tab-overlay)), var(--tab-base);
   font-family: inherit;
-  color: var(--v2-text-text-muted);
+  font-size: 13px;
+  font-weight: 530;
+  line-height: 16px;
+  color: var(--v2-text-text-faint);
   cursor: pointer;
-  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  transition: color 120ms ease;
 }
-.work-tab:hover { color: var(--v2-text-text-base); }
-.work-tab.is-active { color: var(--v2-text-text-base); font-weight: 600; border-bottom-color: var(--v2-border-border-focus); }
-.work-tab:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; border-radius: 4px; }
+.work-tab:hover:not(.is-active) { --tab-overlay: var(--v2-overlay-simple-overlay-hover); color: var(--v2-text-text-base); }
+.work-tab.is-active { color: var(--v2-text-text-base); }
+.work-tab:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+/* The separator sits in the gap after each pill; it hides after the last pill and on either side of the active
+   one, so the active pill stands clear (as the session tabs do). */
+.work-tab::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: -3.75px;
+  width: 1.5px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--v2-background-bg-layer-03);
+  pointer-events: none;
+}
+[data-color-scheme="dark"] .work-tab::after { background: var(--v2-background-bg-layer-02); }
+.work-tab:last-child::after,
+.work-tab.is-active::after,
+.work-tab:has(+ .is-active)::after { display: none; }
 /* Draft marker on the Configurações tab while unsaved fields remain. */
 .work-tab-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 999px; background: var(--v2-state-fg-warning); }
-/* One tab panel at a time; mirrors the .work column so the children keep their layout. */
+/* One tab panel at a time; mirrors the .work column so the children keep their layout. Inactive panels are hidden
+   (display:none) so they take no space and the active panel fills the column. */
 .work-panel { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.work-panel.is-hidden { display: none; }
 .work-sr-only {
   position: absolute;
   width: 1px;
