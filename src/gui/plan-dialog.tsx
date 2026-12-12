@@ -1,22 +1,17 @@
 /**
  * The "Plan" picker: choose the OpenCode project where the planning session
- * opens. It lists the projects the host already knows and accepts an absolute
- * path for a new one. The chosen directory becomes a repository of the
- * product and the item's repository, then the session starts there.
+ * opens. The shared directory browser is the dialog surface; the chosen
+ * directory becomes a repository of the product and the item's repository,
+ * then the session starts there.
  */
 
-import { onMount } from "solid-js";
 import type { Context, ServerRef } from "@opencode/plugin/gui";
 import { SHARED_CSS } from "opencode-shared/gui";
 import { PlansRpc, type WorkItemDetail } from "./contract";
-import { DIALOG_SURFACE_CSS } from "./dialog-surface";
 import { useT } from "./i18n";
 import { planWorkItem } from "./plan-item";
 import { repoForItem } from "../work-plan";
 import { ProjectPicker } from "./project-picker";
-import planDialogCss from "./plan-dialog.scss?inline";
-
-const CSS = planDialogCss;
 
 export type PlanDialogInput = {
   ctx: Context;
@@ -32,15 +27,6 @@ export function openPlanDialog(input: PlanDialogInput): void {
 
 function PlanDialog(props: PlanDialogInput & { close: () => void }) {
   const t = useT();
-  let shell: HTMLDivElement | undefined;
-
-  // The host layer mounts raw dialog content with pointer-events: none; the
-  // root opts back in, and the first field takes focus (no app Dialog Content).
-  onMount(() => {
-    queueMicrotask(() => {
-      shell?.querySelector<HTMLInputElement>("input, textarea")?.focus();
-    });
-  });
 
   const onConfirm = async (directory: string) => {
     const ensured = await props.server.client
@@ -67,20 +53,16 @@ function PlanDialog(props: PlanDialogInput & { close: () => void }) {
 
   return (
     <>
-      <style>{SHARED_CSS + DIALOG_SURFACE_CSS + CSS}</style>
-      <div class="plan-dialog plans-dialog-surface" ref={shell}>
-        <h2 class="plan-dialog-title">{t("work.plan.dialog.title", props.detail.item.title)}</h2>
-        <p class="plan-dialog-hint">{t("work.plan.dialog.hint")}</p>
-
-        <ProjectPicker
-          ctx={props.ctx}
-          server={props.server}
-          initial={repoForItem(props.detail.product, props.detail.item.repoID ?? null)?.directory}
-          confirmLabel={t("work.plan")}
-          onConfirm={onConfirm}
-          onCancel={props.close}
-        />
-      </div>
+      <style>{SHARED_CSS}</style>
+      <ProjectPicker
+        server={props.server}
+        title={t("work.plan.dialog.title", props.detail.item.title)}
+        hint={t("work.plan.dialog.hint")}
+        initial={repoForItem(props.detail.product, props.detail.item.repoID ?? null)?.directory}
+        confirmLabel={t("work.plan")}
+        onConfirm={onConfirm}
+        onCancel={props.close}
+      />
     </>
   );
 }
