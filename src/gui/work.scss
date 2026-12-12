@@ -185,6 +185,8 @@
 .play-icon { color: var(--v2-state-fg-success); }
 .play-icon:hover { color: var(--v2-state-fg-success); }
 .play-icon svg { transform: rotate(-90deg); width: 20px; height: 20px; }
+/* The "A executar" chip: the run glyph (▼ rotated to ▶) in the run color, at chip size. */
+.work-chip-run svg { transform: rotate(-90deg); width: 14px; height: 14px; color: var(--v2-state-fg-success); }
 .work-view-switch { display: flex; align-items: center; gap: 4px; }
 /* View toggles: the plans-panel toggle language, with the pressed state exposed. */
 .work-view-toggle {

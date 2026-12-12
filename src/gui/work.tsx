@@ -1319,6 +1319,7 @@ export function WorkBody(props: {
                   <ctx.ui.Button
                     size="small"
                     variant={planState() === "executable" ? "neutral" : "ghost"}
+                    class="work-chip-run"
                     icon="fill-triangle-down"
                     onClick={() => togglePlanState("executable")}
                   >
