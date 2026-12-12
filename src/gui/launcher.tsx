@@ -10,16 +10,16 @@
  * the overlay on its screen; plans and products are distinct entities (a plan
  * may or may not belong to a product's work item), so they stay separate.
  *
- * The overlay fills the main column — from the sidebar's right edge to the
- * window edge, full height — like a chat view with no panels open. It is ours,
- * not `ctx.ui.Dialog`: Esc and focus are handled here, following the plan
- * editor's overlay.
+ * The overlay shell (scrim, sidebar measurement, Esc/focus/overflow) is the
+ * shared `OverlayModal`: the scrim covers the whole viewport and dims the
+ * sidebar area, clicking it closes the overlay, and the modal keeps filling
+ * the main column. It is ours, not `ctx.ui.Dialog`.
  */
 
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { usePlugin, type SessionRef } from "@opencode/plugin/gui";
-import { ServerSelect, useServerSelection, type ServerSelection } from "opencode-shared/gui";
+import { OverlayModal, ServerSelect, useServerSelection, type ServerSelection } from "opencode-shared/gui";
 import { PlansRpc, type Product } from "./contract";
 import { useT } from "./i18n";
 import { globalTarget } from "./page";
@@ -32,30 +32,6 @@ import { productSelection } from "./product-selection";
 import launcherCss from "./launcher.scss?inline";
 
 const CSS = launcherCss;
-
-/**
- * The overlay's left edge: the docked sidebar's right edge, measured from the
- * host's `vertical-tabs-sidebar` element (0 when the sidebar is hidden). The
- * sidebar's width is dynamic (resize, collapse), so a ResizeObserver tracks it.
- */
-function useColumnLeft(): () => number {
-  const [left, setLeft] = createSignal(0);
-  onMount(() => {
-    const aside = document.querySelector('[data-slot="vertical-tabs-sidebar"]');
-    const measure = (): void => {
-      setLeft(aside instanceof HTMLElement ? aside.getBoundingClientRect().width : 0);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (aside instanceof HTMLElement) observer.observe(aside);
-    window.addEventListener("resize", measure);
-    onCleanup(() => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    });
-  });
-  return left;
-}
 
 const close = (): void => {
   closePlansOverlay();
@@ -147,8 +123,6 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void; sel
   const [productsLoaded, setProductsLoaded] = createSignal(false);
   const [emptyPrompted, setEmptyPrompted] = createSignal(false);
   const [productsRevision, setProductsRevision] = createSignal(0);
-  let panel: HTMLDivElement | undefined;
-  let previous: Element | null = null;
 
   const select = (id: string) => {
     setProductId(id);
@@ -220,103 +194,45 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void; sel
     if (!id || !list.some((entry) => entry.id === id)) select(list[0]!.id);
   });
 
-  onMount(() => {
-    previous = document.activeElement;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    // Focus the list itself (not the shell) so Home/End/PageUp/PageDown work
-    // without a click.
-    const list = panel?.querySelector(".os-scroll");
-    if (list instanceof HTMLElement) list.focus();
-    else panel?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      props.onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    onCleanup(() => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
-      if (previous instanceof HTMLElement) previous.focus();
-    });
-  });
-
-  // Keep Tab inside the overlay; the panel itself takes focus first.
-  const trapTab = (event: KeyboardEvent) => {
-    if (event.key !== "Tab" || !panel) return;
-    const focusables = panel.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    );
-    const first = focusables[0];
-    if (!first) {
-      event.preventDefault();
-      return;
-    }
-    const last = focusables[focusables.length - 1]!;
-    const current = document.activeElement;
-    if (event.shiftKey && (current === first || current === panel)) {
-      event.preventDefault();
-      last.focus();
-      return;
-    }
-    if (!event.shiftKey && current === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  const columnLeft = useColumnLeft();
-
   return (
-    <div class="plans-modal-scrim" style={{ left: `${columnLeft()}px` }}>
-      <div
-        ref={panel}
-        class="plans-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={overlayMode() === "work" ? t("menu.product") : t("menu.plans")}
-        tabIndex={-1}
-        onKeyDown={trapTab}
-      >
-        <div class="plans-modal-head">
-          <ServerSelect
-            label={t("serverSelect.label")}
-            selection={props.selection}
-            fallback={t("server.fallback")}
-            class="plans-server-select"
-          />
-          <ctx.ui.IconButton icon="close" label={t("close")} onClick={() => props.onClose()} />
-        </div>
-        <div class="plans-modal-body">
-          <Show when={overlayMode() === "work"}>
-            <WorkBody
-              target={() => ({
-                server: props.target().server,
-                visible: () => true,
-              })}
-              productID={productId() ?? undefined}
-              products={products()}
-              onSelectProduct={select}
-              onProductChanged={upsert}
-              onProductDeleted={(id) => {
-                const remaining = products().filter((entry) => entry.id !== id);
-                setProducts(remaining);
-                const next = remaining[0];
-                if (next) select(next.id);
-                else {
-                  setProductId(null);
-                  selection.set({ id: null });
-                }
-              }}
-            />
-          </Show>
-          <Show when={overlayMode() === "plans"}>
-            <PlansBody target={props.target} />
-          </Show>
-        </div>
-      </div>
-    </div>
+    <OverlayModal
+      ariaLabel={overlayMode() === "work" ? t("menu.product") : t("menu.plans")}
+      closeLabel={t("close")}
+      onClose={props.onClose}
+      header={
+        <ServerSelect
+          label={t("serverSelect.label")}
+          selection={props.selection}
+          fallback={t("server.fallback")}
+          class="plans-server-select"
+        />
+      }
+    >
+      <Show when={overlayMode() === "work"}>
+        <WorkBody
+          target={() => ({
+            server: props.target().server,
+            visible: () => true,
+          })}
+          productID={productId() ?? undefined}
+          products={products()}
+          onSelectProduct={select}
+          onProductChanged={upsert}
+          onProductDeleted={(id) => {
+            const remaining = products().filter((entry) => entry.id !== id);
+            setProducts(remaining);
+            const next = remaining[0];
+            if (next) select(next.id);
+            else {
+              setProductId(null);
+              selection.set({ id: null });
+            }
+          }}
+        />
+      </Show>
+      <Show when={overlayMode() === "plans"}>
+        <PlansBody target={props.target} />
+      </Show>
+    </OverlayModal>
   );
 }
