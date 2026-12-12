@@ -17,16 +17,6 @@
 .work-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px; padding-bottom: 24px; overscroll-behavior: contain; }
 .work-product { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .work-product:last-child { margin-bottom: 0; }
-.work-product-name {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--v2-text-text-base);
-}
-.work-product-count { font-size: 10.5px; font-weight: 500; color: var(--v2-text-text-faint); }
 .work-section { display: flex; flex-direction: column; gap: 6px; }
 .work-section-head {
   margin: 0;
@@ -77,16 +67,58 @@
 .work-progress-label { flex: 0 0 auto; font-size: 10px; color: var(--v2-text-text-muted); font-variant-numeric: tabular-nums; }
 .work-progress-doing { flex: 1 1 auto; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--v2-text-text-faint); }
 .work-product-head { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--v2-border-border-muted); }
-.work-tabs { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
+.work-tabs { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; flex-wrap: wrap; }
+/* Underline tabs (the tablist pattern): muted text, the active tab carries the accent underline. */
+.work-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-family: inherit;
+  color: var(--v2-text-text-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.work-tab:hover { color: var(--v2-text-text-base); }
+.work-tab.is-active { color: var(--v2-text-text-base); font-weight: 600; border-bottom-color: var(--v2-border-border-focus); }
+.work-tab:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; border-radius: 4px; }
+/* Draft marker on the Configurações tab while unsaved fields remain. */
+.work-tab-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 999px; background: var(--v2-state-fg-warning); }
+/* One tab panel at a time; mirrors the .work column so the children keep their layout. */
+.work-panel { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.work-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .work-overview { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 .work-overview-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; border: 1px solid var(--v2-border-border-muted); border-radius: 8px; background: var(--v2-background-bg-layer-01); }
-.work-overview-actions { display: flex; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
-.work-overview-hint { font-size: 10.5px; color: var(--v2-text-text-faint); }
+.work-dirty-banner { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--v2-border-border-muted); border-radius: 6px; background: var(--v2-background-bg-layer-01); color: var(--v2-state-fg-warning); font-size: 11.5px; }
+.work-dirty-banner > span { flex: 1; }
+.work-overview-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
+.work-overview-view { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.work-overview-editor { display: flex; flex-direction: column; gap: 6px; }
 .work-product-settings { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; }
+.work-settings-section { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--v2-border-border-muted); border-radius: 6px; }
+.work-settings-section.is-model { border-style: dashed; }
+.work-settings-heading { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; font-weight: 600; color: var(--v2-text-text-base); }
+.work-settings-badge { font-size: 10px; font-weight: 500; color: var(--v2-text-text-faint); border: 1px solid var(--v2-border-border-muted); border-radius: 999px; padding: 1px 8px; }
+.work-num-stepper { display: flex; align-items: center; gap: 4px; }
+.work-settings-footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--v2-border-border-muted); }
 .work-product-textarea { min-height: 80px; resize: vertical; font: inherit; font-size: 12px; line-height: 1.5; color: var(--v2-text-text-base); background: var(--v2-background-bg-layer-01); border: 1px solid var(--v2-border-border-muted); border-radius: 6px; padding: 8px; }
 .work-product-repos { display: flex; flex-direction: column; gap: 2px; }
-.work-danger { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--v2-border-border-muted); display: flex; justify-content: flex-start; }
 .work-toolbar { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; flex-wrap: wrap; }
+.work-run-status { display: inline-flex; align-items: center; gap: 6px; }
 /* Left group stays, right group rides the far edge; collapses on narrow windows. */
 .work-bar-gap { flex: 1 1 0; min-width: 0; }
 .work-detail { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
@@ -147,6 +179,23 @@
 .play-icon:hover { color: var(--v2-state-fg-success); }
 .play-icon svg { transform: rotate(-90deg); width: 20px; height: 20px; }
 .work-view-switch { display: flex; align-items: center; gap: 4px; }
+/* View toggles: the plans-panel toggle language, with the pressed state exposed. */
+.work-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.work-view-toggle:hover { color: var(--v2-text-text-base); background: var(--v2-overlay-simple-overlay-hover); }
+.work-view-toggle.is-active { color: var(--v2-text-text-base); background: var(--v2-overlay-simple-overlay-pressed); font-weight: 600; }
+.work-view-toggle:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: 0; }
 .work-board { display: flex; gap: 8px; flex: 1; min-height: 0; overflow-x: auto; padding-bottom: 4px; }
 .work-col {
   flex: 1 1 0;
@@ -187,7 +236,11 @@
   border-radius: 6px;
   background: var(--v2-background-bg-layer-01);
 }
-.work-run-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.work-run-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.work-run-body { display: flex; flex-direction: column; gap: 6px; }
+/* The drawer toggle turns its chevron; collapsed points up. */
+.work-run-toggle svg { transition: transform .15s ease; }
+.work-run-toggle.is-collapsed svg { transform: rotate(180deg); }
 .work-run-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .work-run-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .work-run-blockers { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--v2-state-fg-danger); }

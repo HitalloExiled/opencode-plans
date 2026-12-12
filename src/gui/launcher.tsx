@@ -276,7 +276,7 @@ function PlansModal(props: { target: () => PlansTarget; onClose: () => void; sel
         class="plans-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={t("page.title")}
+        aria-label={overlayMode() === "work" ? t("menu.product") : t("menu.plans")}
         tabIndex={-1}
         onKeyDown={trapTab}
       >
