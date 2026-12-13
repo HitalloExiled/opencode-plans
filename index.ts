@@ -403,6 +403,7 @@ async function onContext(ctx: Ctx, event: SessionContext) {
 
     const plans = listPlans(store.db, {
       projectID: projectID(ctx),
+      projectDirectory: projectDirectory(ctx),
       sessionID,
       status: "active",
       limit: 5,

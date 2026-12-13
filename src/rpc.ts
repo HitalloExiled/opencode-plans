@@ -244,6 +244,14 @@ async function notify(
   }
 }
 
+/**
+ * The canonical directory of the routed location — the identity that survives a
+ * duplicate project entry for the same directory (two stamps, one folder).
+ */
+function canonicalDirectory(ctx: Ctx): string {
+  return String(ctx.location.project.canonical ?? ctx.location.directory);
+}
+
 export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
   return {
     status: async (): Promise<Status> => {
@@ -274,6 +282,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       if (scope === "session" && !sessionID) return [];
       return listPlans(store.db, {
         projectID: scope === "all" ? undefined : String(ctx.location.project.id),
+        projectDirectory: scope === "all" ? undefined : canonicalDirectory(ctx),
         sessionID: scope === "session" ? sessionID : undefined,
         status: input.status,
         limit: input.limit,
@@ -288,6 +297,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       if (scope === "session" && !sessionID) return 0;
       return countPlans(store.db, {
         projectID: scope === "all" ? undefined : String(ctx.location.project.id),
+        projectDirectory: scope === "all" ? undefined : canonicalDirectory(ctx),
         sessionID: scope === "session" ? sessionID : undefined,
         status: input.status,
       });
@@ -431,13 +441,19 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       const store = await requireStore();
       const plan = getPlan(store.db, input.id);
       if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
-      if (plan.project_id !== String(ctx.location.project.id)) {
+      const directory = canonicalDirectory(ctx);
+      // One directory can carry two project entries (duplicate stamps): accept
+      // when the plan's id OR its directory is this project's.
+      if (plan.project_id !== String(ctx.location.project.id) && plan.project_directory !== directory) {
         return { ok: false, error: "o plano pertence a outro projeto" };
       }
       if (plan.session_id === input.sessionID) return { ok: true, plan: toPlan(plan) };
 
       const from = plan.session_id;
-      const result = movePlan(store.db, input.id, input.sessionID);
+      const result = movePlan(store.db, input.id, input.sessionID, {
+        projectID: String(ctx.location.project.id),
+        projectDirectory: directory,
+      });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: from, planID: result.plan.id });
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });

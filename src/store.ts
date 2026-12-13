@@ -700,6 +700,9 @@ function stepsForPlans(db: Db, ids: readonly string[]): Map<string, StepRow[]> {
 
 export type ListOptions = {
   projectID?: string | undefined;
+  /** Canonical directory of the project; paired with `projectID` to match a
+   *  directory that carries two project entries (duplicate stamps). */
+  projectDirectory?: string | undefined;
   sessionID?: string | undefined;
   status?: PlanStatus | "all" | undefined;
   limit?: number | undefined;
@@ -711,8 +714,15 @@ function filterClause(opts: ListOptions): { where: string; params: unknown[] } {
   const clauses: string[] = [];
   const params: unknown[] = [];
   if (opts.projectID) {
-    clauses.push("project_id = ?");
-    params.push(opts.projectID);
+    if (opts.projectDirectory) {
+      // One directory can carry two project entries (duplicate stamps); a plan
+      // stamped with either belongs to this project.
+      clauses.push("(project_id = ? OR project_directory = ?)");
+      params.push(opts.projectID, opts.projectDirectory);
+    } else {
+      clauses.push("project_id = ?");
+      params.push(opts.projectID);
+    }
   }
   if (opts.sessionID) {
     clauses.push("session_id = ?");
@@ -1107,16 +1117,34 @@ export type SetStepInput = {
   status: StepStatus;
 };
 
-/** Moves a plan to another session of the same project. Steps/status are untouched. */
-export function movePlan(db: Db, id: string, sessionID: string): SaveOk | WriteError {
+/**
+ * Moves a plan to another session. Steps/status are untouched. When `stamp` is
+ * given, the plan is re-stamped to the destination project — a directory can
+ * carry two project entries (duplicate stamps), and the old stamp must not strand
+ * the plan. A live run keeps its own stamp, because the engine resolves the
+ * repository from `project_directory`.
+ */
+export function movePlan(
+  db: Db,
+  id: string,
+  sessionID: string,
+  stamp?: { projectID: string; projectDirectory: string } | undefined,
+): SaveOk | WriteError {
   const plan = getPlan(db, id);
   if (!plan) return { ok: false, error: `plano não encontrado: ${id}` };
   if (!sessionID) return { ok: false, error: "sessionID é obrigatório" };
   if (plan.session_id === sessionID) return { ok: true, plan };
 
+  const restamp = stamp !== undefined && !inActiveRun(db, "plan", id);
   const now = nowTimestamp();
   try {
-    db.prepare("UPDATE plans SET session_id = ?, updated_at = ? WHERE id = ?").run(sessionID, now, id);
+    if (restamp && stamp) {
+      db.prepare(
+        "UPDATE plans SET session_id = ?, updated_at = ?, project_id = ?, project_directory = ? WHERE id = ?",
+      ).run(sessionID, now, stamp.projectID, stamp.projectDirectory, id);
+    } else {
+      db.prepare("UPDATE plans SET session_id = ?, updated_at = ? WHERE id = ?").run(sessionID, now, id);
+    }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
