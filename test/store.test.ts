@@ -562,6 +562,76 @@ describe("rehomePlansForSession", () => {
   });
 });
 
+describe("movePlan re-stamps and project scope matches duplicate stamps", () => {
+  test("movePlan re-stamps the plan to the destination stamp", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const moved = movePlan(db, created.plan.id, "session-2", newProject);
+    if (!moved.ok) throw new Error(moved.error);
+    expect(moved.plan.session_id).toBe("session-2");
+    expect(moved.plan.project_id).toBe(newProject.projectID);
+    expect(moved.plan.project_directory).toBe(newProject.projectDirectory);
+  });
+
+  test("movePlan without a stamp keeps the plan's stamp", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const moved = movePlan(db, created.plan.id, "session-2");
+    if (!moved.ok) throw new Error(moved.error);
+    expect(moved.plan.project_id).toBe(base.projectID);
+    expect(moved.plan.project_directory).toBe(base.projectDirectory);
+  });
+
+  test("movePlan keeps the stamp when a live run owns the plan", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const product = createProduct(db, { name: "App", repos: [{ directory: "/work/app" }] });
+    if (!product.ok) throw new Error(product.error);
+    const run = createRun(db, { productID: product.product.id, baseRef: "main" });
+    if (!run.ok) throw new Error(run.error);
+    createRunItem(db, { runID: run.run.id, workItemID: "item-1", planID: created.plan.id });
+
+    const moved = movePlan(db, created.plan.id, "session-2", newProject);
+    if (!moved.ok) throw new Error(moved.error);
+    expect(moved.plan.session_id).toBe("session-2");
+    expect(moved.plan.project_id).toBe(base.projectID);
+    expect(moved.plan.project_directory).toBe(base.projectDirectory);
+  });
+
+  test("listPlans matches a plan stamped with the duplicate directory entry", () => {
+    const db = open();
+    // Same directory as base, but a different project id (the duplicate stamp).
+    const created = savePlan(db, {
+      projectID: "project-other",
+      projectDirectory: base.projectDirectory,
+      sessionID: base.sessionID,
+      body: "# Plan\n",
+    });
+    if (!created.ok) throw new Error(created.error);
+
+    const byDirectory = listPlans(db, {
+      projectID: base.projectID,
+      projectDirectory: base.projectDirectory,
+      status: "all",
+    });
+    expect(byDirectory.some((plan) => plan.id === created.plan.id)).toBe(true);
+
+    // Without the directory, the id-only filter misses it.
+    const byIdOnly = listPlans(db, { projectID: base.projectID, status: "all" });
+    expect(byIdOnly.some((plan) => plan.id === created.plan.id)).toBe(false);
+
+    expect(
+      countPlans(db, { projectID: base.projectID, projectDirectory: base.projectDirectory, status: "all" }),
+    ).toBe(byDirectory.length);
+  });
+});
+
 describe("savePlan re-stamps the project", () => {
   test("saving an existing plan from another project follows the caller", () => {
     const db = open();

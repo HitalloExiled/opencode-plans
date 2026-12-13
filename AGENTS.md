@@ -237,8 +237,10 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   with `ctx.servers`, lists `scope: "all"`, and passes `visible: () => true`.
   `usePanel()` throws outside `Panel.render`, so it stays in the panel wrapper.
   Session-bound actions (create, move, save hint) exist only in the panel;
-  Executar exists in both but the overlay targets the plan's own session and
-  never moves it.
+  Executar exists in both — the overlay targets the session the user is in now
+  (`ctx.sessions.current()`) and `runPlan` moves the plan into it when it came
+  from another one, falling back to the plan's own session when there is no
+  current session.
 - **The entry is a `session.location.menu` item; the overlay mounts on
   `window.bottom`.** The host mounts the location-menu slot inside the
   project/location menu, after its location details, and only while the menu

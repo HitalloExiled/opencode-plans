@@ -214,6 +214,7 @@ export function listTool(ctx: Ctx) {
         const status = input.status ?? "active";
         const plans = listPlans(store.db, {
           projectID: projectID(ctx),
+          projectDirectory: projectDirectory(ctx),
           sessionID: scope === "session" ? String(toolCtx.sessionID) : undefined,
           status: status as PlanStatus | "all",
           limit: input.limit ?? 50,

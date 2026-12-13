@@ -52,6 +52,35 @@ const handlers = createRpcHandlers(ctx as never);
 type Unary<F> = F extends (input: infer I, ...rest: any[]) => infer R ? (input: I) => R : never;
 const h = handlers as unknown as { [K in keyof typeof handlers]: Unary<(typeof handlers)[K]> };
 
+// A second project entry for the SAME canonical directory (the duplicate stamp):
+// a different project id, the same folder. The move gate must accept it.
+const ctxDup = {
+  location: { project: { id: "p2", canonical: "/tmp/p1" }, directory: "/tmp/p1" },
+  session: {
+    async synthetic(input: SyntheticInput) {
+      notifications.push(input);
+      return {};
+    },
+  },
+};
+const hd = createRpcHandlers(ctxDup as never) as unknown as {
+  [K in keyof typeof handlers]: Unary<(typeof handlers)[K]>;
+};
+
+// A project in a different directory: the move gate must reject it.
+const ctxFar = {
+  location: { project: { id: "p9", canonical: "/tmp/far" }, directory: "/tmp/far" },
+  session: {
+    async synthetic(input: SyntheticInput) {
+      notifications.push(input);
+      return {};
+    },
+  },
+};
+const hf = createRpcHandlers(ctxFar as never) as unknown as {
+  [K in keyof typeof handlers]: Unary<(typeof handlers)[K]>;
+};
+
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
@@ -636,5 +665,40 @@ describe("planning gate (tool and RPC)", () => {
     const plan = await makePlan("# Adopted\n\n- [ ] One\n");
     const result = await linkTool(ctx as never).execute({ id: plan.id, workItemID: item.id });
     expect(result.content).toContain("depende de Dep, que ainda não foi mergeado");
+  });
+});
+
+describe("duplicate project stamps", () => {
+  test("move accepts a duplicate stamp for the same directory and re-stamps", async () => {
+    const plan = await makePlan(); // stamp p1, /tmp/p1, session s1
+    const result = await hd.move({ id: plan.id, sessionID: "s2", locale: "en-us" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan?.sessionID).toBe("s2");
+    expect(result.plan?.projectID).toBe("p2");
+    expect(result.plan?.projectDirectory).toBe("/tmp/p1");
+    expect((await h.get(plan.id))?.sessionID).toBe("s2");
+  });
+
+  test("move rejects a plan from a different directory", async () => {
+    const plan = await makePlan(); // /tmp/p1
+    const result = await hf.move({ id: plan.id, sessionID: "s2", locale: "en-us" });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("outro projeto");
+    expect((await h.get(plan.id))?.sessionID).toBe("s1");
+  });
+
+  test("list scope project includes a plan stamped with the duplicate entry", async () => {
+    const store = await requireStore();
+    const dup = savePlan(store.db, {
+      body: "# Dup\n\n- [ ] X\n",
+      projectID: "p2",
+      projectDirectory: "/tmp/p1",
+      sessionID: "s5",
+    });
+    if (!dup.ok) throw new Error(dup.error);
+    const project = await h.list({ status: "all", scope: "project" });
+    expect(project.some((item) => item.id === dup.plan.id)).toBe(true);
   });
 });

@@ -37,7 +37,7 @@ import {
   type WorkItemStatus,
 } from "./contract";
 import { useT } from "./i18n";
-import { executionFor, planTarget } from "./execution";
+import { executionFor, surfaceTarget } from "./execution";
 import { errorMessage } from "./errors";
 import { filterWorkGroups, type PlanStateFilter } from "../work-filter";
 import { isTerminalWorkStatus, pendingDeps } from "../work-graph";
@@ -1040,10 +1040,11 @@ export function WorkBody(props: {
     return plan && (plan.status === "active" || plan.status === "running") ? plan : undefined;
   };
 
-  // Executing from the global surface runs the plan in its own session (the
-  // session that wrote it) and never moves it, like the overlay.
+  // Executing from the global surface targets the session the user is in now;
+  // `runPlan` moves the plan into it when it came from another one (the
+  // contingency for a cross-session execute). No current session → the plan's own.
   const execution = (plan: Plan) =>
-    executionFor(ctx, planTarget(props.target().server, plan));
+    executionFor(ctx, surfaceTarget(ctx, props.target().server, plan));
 
   // An execution row is open while the run is in flight and closes when the
   // session idles; the session status keeps a crashed row from showing forever.

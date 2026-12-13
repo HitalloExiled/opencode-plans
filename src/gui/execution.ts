@@ -69,6 +69,17 @@ export function planTarget(server: ServerRef, plan: Plan): ExecutionTarget {
   };
 }
 
+/**
+ * The work-item surface (the overlay) has no routed session. Execute targets the
+ * session the user is in now (`ctx.sessions.current()`); `runPlan` moves the plan
+ * into it when it came from another one — the contingency for a cross-session
+ * execute. With no current session it falls back to the plan's own session.
+ */
+export function surfaceTarget(ctx: Context, server: ServerRef, plan: Plan): ExecutionTarget {
+  const current = ctx.sessions.current();
+  return current ? sessionTarget(current) : planTarget(server, plan);
+}
+
 function storeFor(ctx: Context, target: ExecutionTarget): Persisted<ExecutionState> {
   const key = `execution:${target.serverID}:${target.sessionID}`;
   let store = stores.get(key);
