@@ -11,8 +11,8 @@
 // Sessions.Changed; a broken RPC never breaks the composer.
 //
 // The legacy glyph was fill-triangle-down rotated by its own CSS; the new
-// contract has no CSS and the catalog has no right-pointing filled triangle,
-// so the pill uses arrow-right.
+// contract has no CSS, so the pill uses the plugin's own play icon
+// (gui/icons/play.svg, a filled ▶) — the same glyph as the panel's Execute.
 
 const { createRpc } = require("./rpc");
 const { pickRunnablePlan } = require("./seeds");
@@ -100,7 +100,7 @@ function createPlanPill(bundle) {
         const label = total > 0 ? `${T("execute.pill")} · ${done}/${total}` : T("execute.pill");
 
         return {
-            icon: "arrow-right",
+            icon: "play",
             tone: "success",
             label,
             title: T("execute.pillTitle", { title: plan.title }),

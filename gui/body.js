@@ -20,7 +20,11 @@ const { openSessionTab } = require("./seeds");
 /** The store caps a single list call at 1000 rows. */
 const PAGE_SIZE = 1000;
 const STEP_STATUSES = ["todo", "doing", "done"];
-const STEP_ICONS = { todo: "clock", doing: "fill-triangle-down", done: "circle-check" };
+// "play" is the plugin's own icon (gui/icons/play.svg, a filled ▶): the legacy
+// glyphs were CSS-drawn (a ▶ for `doing`, a checkmark for `done`), and the native
+// contract has no CSS — the catalog's fill-triangle-down points down, so the run
+// affordance needs the plugin icon to keep the ▶.
+const STEP_ICONS = { todo: "clock", doing: "play", done: "check" };
 
 /** Persisted view state: the open plan, search, filters and the body pane height. */
 const VIEW_INITIAL = Object.freeze({
@@ -750,7 +754,7 @@ function createPlansBody(bundle) {
         const executing = isExecuting(plan);
         return ui.iconButton({
             key: K(`run-${plan.id}`),
-            icon: executing ? "stop" : "fill-triangle-down",
+            icon: executing ? "stop" : "play",
             label: executing ? T("pause") : T("execute"),
             help: executing ? T("pause") : T("execute"),
             variant: "ghost-muted",
@@ -1067,7 +1071,7 @@ function createPlansBody(bundle) {
                 ui.button({
                     key: K("detail-run"),
                     text: executing ? T("pause") : T("execute"),
-                    ...(executing ? { icon: "stop" } : { icon: "fill-triangle-down" }),
+                    ...(executing ? { icon: "stop" } : { icon: "play" }),
                     size: "small",
                     variant: "contrast",
                     disabled: runDisabled(plan),
