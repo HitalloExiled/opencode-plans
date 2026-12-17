@@ -13,7 +13,7 @@
 // functions (overlayWasOpen) and every close reports back through
 // onDialogClosed, which brings the overlay back.
 //
-// Static-title contributions (command, menu item, panel, dialogs) are
+// Static-title contributions (command, panel, dialogs) are
 // re-registered on locale change (withdraw + re-add, the official pattern).
 // The picker dialogs carry a dynamic title (the AI action, the item being
 // planned), so they re-register on every open — the notes form pattern.
@@ -396,7 +396,6 @@ module.exports = plugin.defineWindow((ctx) => {
     /* ---------- registration ---------- */
 
     let commandReg = null;
-    let menuItemReg = null;
     let panelReg = null;
     let pillReg = null;
     let overlayReg = null;
@@ -408,13 +407,11 @@ module.exports = plugin.defineWindow((ctx) => {
 
     function register() {
         if (commandReg != null) commandReg.Withdraw();
-        if (menuItemReg != null) menuItemReg.Withdraw();
         if (panelReg != null) panelReg.Withdraw();
         if (pillReg != null) pillReg.Withdraw();
         if (overlayReg != null) overlayReg.Withdraw();
         for (const reg of dialogRegs) reg.Withdraw();
         commandReg = null;
-        menuItemReg = null;
         panelReg = null;
         pillReg = null;
         overlayReg = null;
@@ -433,18 +430,9 @@ module.exports = plugin.defineWindow((ctx) => {
             },
         });
 
-        menuItemReg = ctx.AddMenuItem({
-            menu: "session.panel",
-            id: "plans",
-            // Native panel actions use orders 10-30; plugin tabs go after them.
-            order: 41,
-            title: T("menu.plans"),
-            icon: "checklist",
-            run: () => {
-                openPanel();
-            },
-        });
-
+        // No session.panel menu item: the panel's own launcher (AddPanel,
+        // `launcher` defaults to true) already lists it in the + menu and the
+        // New tab view — a menu item alongside it shows the panel twice.
         panelReg = ctx.AddPanel({
             id: "plans",
             title: T("plansTitle"),
