@@ -100,7 +100,11 @@ module.exports = plugin.defineWindow((ctx) => {
 
     const execution = createExecution(ctx);
 
-    const panelApi = createRpc(Server, getPanelServer);
+    // The third argument is the request-location scope: without it every panel
+    // call lands on the server's default project and scope "session" comes back
+    // empty (and save would file plans under the wrong project). The routed
+    // session's directory resolves the project the plans belong to.
+    const panelApi = createRpc(Server, getPanelServer, getDirectory);
 
     const panelBody = createPlansBody({
         ctx,
