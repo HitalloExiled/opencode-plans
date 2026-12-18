@@ -20,13 +20,13 @@ const { openSessionTab } = require("./seeds");
 /** The store caps a single list call at 1000 rows. */
 const PAGE_SIZE = 1000;
 const STEP_STATUSES = ["todo", "doing", "done"];
-// The legacy glyphs were CSS-drawn (a ▶ for `doing`, a checkmark for `done`) and
-// the native contract has no CSS; the app's own play glyph (the media toolbar's)
-// is `outline-video`, a right-pointing triangle in the theme catalog — the same
-// icon the run affordances use.
-// The legacy step glyphs are CSS shapes (square, right triangle, check); the
-// square and triangle ship as plugin icons so the shapes match exactly.
-const STEP_ICONS = { todo: "plan-square", doing: "plan-triangle", done: "check" };
+// The legacy step glyphs were CSS shapes (a square for `todo`, a ▶ for
+// `doing`, a check for `done`). Native catalog first (decision #380): the
+// square is `stop`, the triangle is `outline-video` — the same play glyph the
+// composer's media bar uses — and `check` is native too. The pause bars are
+// the one glyph the catalog lacks, so they ship as a plugin icon
+// (`plan-pause`); plugin icons need plain rows to resolve.
+const STEP_ICONS = { todo: "stop", doing: "outline-video", done: "check" };
 
 /** Persisted view state: the open plan, search, filters and the body pane height. */
 const VIEW_INITIAL = Object.freeze({
@@ -764,7 +764,7 @@ function createPlansBody(bundle) {
         const executing = isExecuting(plan);
         return ui.iconButton({
             key: K(`run-${plan.id}`),
-            icon: executing ? "plan-pause" : "plan-triangle",
+            icon: executing ? "plan-pause" : "outline-video",
             label: executing ? T("pause") : T("execute"),
             help: executing ? T("pause") : T("execute"),
             variant: "ghost-muted",
@@ -1086,7 +1086,7 @@ function createPlansBody(bundle) {
                 ui.button({
                     key: K("detail-run"),
                     text: executing ? T("pause") : T("execute"),
-                    ...(executing ? { icon: "plan-pause" } : { icon: "plan-triangle" }),
+                    ...(executing ? { icon: "plan-pause" } : { icon: "outline-video" }),
                     size: "small",
                     variant: "contrast",
                     disabled: runDisabled(plan),
