@@ -24,7 +24,9 @@ const STEP_STATUSES = ["todo", "doing", "done"];
 // the native contract has no CSS; the app's own play glyph (the media toolbar's)
 // is `outline-video`, a right-pointing triangle in the theme catalog — the same
 // icon the run affordances use.
-const STEP_ICONS = { todo: "clock", doing: "outline-video", done: "check" };
+// The legacy step glyphs are CSS shapes (square, right triangle, check); the
+// square and triangle ship as plugin icons so the shapes match exactly.
+const STEP_ICONS = { todo: "plan-square", doing: "plan-triangle", done: "check" };
 
 /** Persisted view state: the open plan, search, filters and the body pane height. */
 const VIEW_INITIAL = Object.freeze({
@@ -715,14 +717,14 @@ function createPlansBody(bundle) {
             items.push({ id: "done", title: T("markDone"), icon: "circle-check", enabled: !saving });
             items.push({ id: "archived", title: T("archive"), icon: "outline-hexagonal-warning", enabled: !saving });
         } else {
-            items.push({ id: "active", title: T("reopen"), icon: "enter", enabled: !saving });
+            items.push({ id: "active", title: T("reopen"), icon: "arrow-undo-down", enabled: !saving });
         }
         if (canMove(plan)) {
             items.push({ id: "move", title: T("moveToSession"), enabled: !saving });
         }
         items.push({ kind: "separator" });
         items.push({ id: "edit", title: T("editPlan"), icon: "edit" });
-        items.push({ id: "remove", title: T("remove"), icon: "close", danger: true, enabled: !saving });
+        items.push({ id: "remove", title: T("remove"), icon: "trash", danger: true, enabled: !saving });
         const picked = await Menu.OpenAsync({ anchorKey: K("detail-more"), items });
         if (!picked) return;
         if (picked === "done" || picked === "archived" || picked === "active") void changeStatus(picked);
@@ -754,7 +756,7 @@ function createPlansBody(bundle) {
         const executing = isExecuting(plan);
         return ui.iconButton({
             key: K(`run-${plan.id}`),
-            icon: executing ? "stop" : "outline-video",
+            icon: executing ? "plan-pause" : "plan-triangle",
             label: executing ? T("pause") : T("execute"),
             help: executing ? T("pause") : T("execute"),
             variant: "ghost-muted",
@@ -1071,7 +1073,7 @@ function createPlansBody(bundle) {
                 ui.button({
                     key: K("detail-run"),
                     text: executing ? T("pause") : T("execute"),
-                    ...(executing ? { icon: "stop" } : { icon: "outline-video" }),
+                    ...(executing ? { icon: "plan-pause" } : { icon: "plan-triangle" }),
                     size: "small",
                     variant: "contrast",
                     disabled: runDisabled(plan),
