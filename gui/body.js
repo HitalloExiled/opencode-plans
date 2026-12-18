@@ -990,7 +990,12 @@ function createPlansBody(bundle) {
             );
         }
 
-        return ui.col({ w: "full", h: "full", fill: "bg-base", pad: 12, gap: 10 }, children);
+        // Click-to-focus fix (fieldlab V16): a `ui.row` as DIRECT child of a
+        // filled col kills pointer-focus on its editors; one plain col between
+        // the filled root and the rows restores it with identical spacing.
+        return ui.col({ w: "full", h: "full", fill: "bg-base", pad: 12 }, [
+            ui.col({ w: "full", grow: 1, gap: 10 }, children),
+        ]);
     }
 
     /* ---------- detail view ---------- */
@@ -1196,8 +1201,11 @@ function createPlansBody(bundle) {
 
     /* ---------- main render ---------- */
     function render(view) {
+        // s8: Memo wrap removed — cached node loses pointer-click focus;
+        // version stays as a reactive tracking guard only.
         const version = `${mode}:${localeId()}:${listSig.Version()}:${filterSig.Version()}:${selSig.Version()}:${editorSig.Version()}:${execSig.Version()}`;
-        return view.Memo(`plans-body-${mode}`, version, () => buildBody(view));
+        void version;
+        return buildBody(view);
     }
 
     function buildBody(view) {
@@ -1325,7 +1333,8 @@ function createPlansBody(bundle) {
 
     function renderComboPopover(view) {
         const version = `${localeId()}:${comboSearch.Version()}:${filterSig.Version()}:${listSig.Version()}`;
-        return view.Memo(K("combo-popover"), version, () => buildComboPopover(view));
+        void version; // s8: tracking guard only; Memo wrap removed (pointer-focus killer)
+        return buildComboPopover(view);
     }
 
     function buildComboPopover(view) {
