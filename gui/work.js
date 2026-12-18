@@ -1313,18 +1313,15 @@ function createWorkBody(bundle) {
     /* ---------- items toolbar ---------- */
 
     function toolbar(view) {
+        // The legacy switch was three icon+label buttons; ui.segmented hides
+        // the labels (the contract keeps them as tooltip only), so the row of
+        // toggle buttons keeps the on-screen copy.
         const children = [
-            ui.segmented({
-                key: K("view-switch"),
-                label: T("work.view.label"),
-                value: viewMode,
-                items: [
-                    { id: "list", icon: "checklist", label: T("work.view.list") },
-                    { id: "board", icon: "workspace", label: T("work.view.board") },
-                    { id: "graph", icon: "branch", label: T("work.view.graph") },
-                ],
-                onChange: view.Handler((event) => setViewMode(event.value)),
-            }),
+            ui.row({ gap: 4, align: "center" }, [
+                toggleButton(view, K("view-list"), T("work.view.list"), viewMode === "list", () => setViewMode("list"), "checklist"),
+                toggleButton(view, K("view-board"), T("work.view.board"), viewMode === "board", () => setViewMode("board"), "workspace"),
+                toggleButton(view, K("view-graph"), T("work.view.graph"), viewMode === "graph", () => setViewMode("graph"), "branch"),
+            ]),
         ];
         if (hasAgentItems()) {
             children.push(
