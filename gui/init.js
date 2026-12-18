@@ -131,7 +131,6 @@ module.exports = plugin.defineWindow((ctx) => {
 
     let products = [];           // the overlay server's product list
     let productsLoaded = false;
-    let emptyPrompted = false;   // the create dialog was offered once
 
     /* ---------- shared handles ---------- */
 
@@ -170,7 +169,6 @@ module.exports = plugin.defineWindow((ctx) => {
         if (remaining.length > 0) selectProduct(remaining[0].id);
         else productSel.Set("");
         productSig.Fire();
-        maybePromptEmpty();
     }
 
     async function refreshProducts() {
@@ -183,38 +181,24 @@ module.exports = plugin.defineWindow((ctx) => {
         }
         productsLoaded = true;
         if (products.length > 0) {
-            emptyPrompted = false;
             const id = productSel.Get();
             // Resolve a missing/stale selection to the first product.
             if (!id || !products.some((entry) => entry.id === id)) selectProduct(products[0].id);
         }
         productSig.Fire();
-        maybePromptEmpty();
-    }
-
-    // With no product at all there is nothing to pick from: offer the create
-    // dialog once per empty episode, then land on Configurações. The legacy
-    // overlay mounts while open, so the prompt belongs to an open episode.
-    function maybePromptEmpty() {
-        if (!productsLoaded || products.length > 0 || emptyPrompted) return;
-        if (!Dialog.IsOpen("overlay")) return;
-        emptyPrompted = true;
-        openProductDialog();
     }
 
     /* ---------- overlay open/close ---------- */
 
     /**
-     * Open (or move) the overlay. `reload` refreshes the active body; a fresh
-     * episode (the overlay was closed) also restarts the empty-product prompt
-     * window — the legacy remounts the modal when it opens.
+     * Open (or move) the overlay. `reload` refreshes the active body. The
+     * create dialog never auto-opens here: with zero products the overlay
+     * shows its empty state and the New product button (user's call, 2026-12-18).
      */
     function openOverlay(mode, reload = true) {
-        const wasOpen = Dialog.IsOpen("overlay");
         if (mode) overlayMode = mode;
         overlaySig.Fire();
         if (reload) {
-            if (!wasOpen) emptyPrompted = false;
             void refreshProducts();
         }
         if (overlayMode === "work") {
