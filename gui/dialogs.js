@@ -26,7 +26,6 @@ const { repoForItem, planWorkItem, openWorkItemSession } = require("./seeds");
  * @param {any} bundle.ctx the window context
  * @param {object} bundle.api the rpc client bound to the overlay server
  * @param {() => string | undefined | null} bundle.getServer the overlay server key
- * @param {(product: object) => void} bundle.onProductCreated a product was created
  * @param {(item: object) => void} bundle.onWorkItemCreated a work item was created
  * @param {(() => void) | undefined} bundle.onDialogClosed the overlay re-opens after a dialog closes
  */
@@ -48,19 +47,15 @@ function createDialogs(bundle) {
 
     /* ---------- host-owned editors (fixed creation order) ---------- */
 
-    const productNameEd = ctx.CreateEditor("");
     const itemTitleEd = ctx.CreateEditor("");
     const itemBodyEd = ctx.CreateEditor("");
     const pathEd = ctx.CreateEditor("");
 
     /* ---------- state ---------- */
 
-    const productSig = ctx.CreateSignal();
     const itemSig = ctx.CreateSignal();
     const pickerSig = ctx.CreateSignal();
 
-    let productBusy = false;
-    let productError = "";
     let itemBusy = false;
     let itemError = "";
     let pickerBusy = false;
@@ -92,30 +87,6 @@ function createDialogs(bundle) {
     }
 
     /* ---------- actions ---------- */
-
-    async function createProduct() {
-        const name = productNameEd.Text().trim();
-        if (!name || productBusy) return;
-        productBusy = true;
-        productError = "";
-        productSig.Fire();
-        try {
-            const result = await bundle.api.createProduct({ name });
-            if (!result?.ok || !result.product) {
-                productError = result?.error ?? T("work.product.error");
-                return;
-            }
-            // Close first, then the callback: it upserts, selects and re-opens
-            // the overlay, and a later Dialog.Close would take that down.
-            Dialog.Close();
-            bundle.onProductCreated(result.product);
-        } catch (cause) {
-            productError = errorMessage(cause);
-        } finally {
-            productBusy = false;
-            productSig.Fire();
-        }
-    }
 
     async function createItem(productID) {
         const title = itemTitleEd.Text().trim();
@@ -224,47 +195,12 @@ function createDialogs(bundle) {
 
     /* ---------- render ---------- */
 
-    function renderProduct(view) {
-        const version = `${localeId()}:${productNameEd.Version()}:${productSig.Version()}`;
-        void version; // tracking guard only; Memo wrap removed — cached node loses click focus (#399)
-        const children = [
-            ui.field({
-                key: K("product-name"),
-                editor: productNameEd,
-                label: T("work.product.name"),
-                placeholder: T("work.product.nameHint"),
-                onSubmit: view.Handler(() => void createProduct()),
-            }),
-            ui.text(T("work.product.reposHint"), { size: 12, color: "text-weak", wrap: true }),
-        ];
-        if (productError !== "") children.push(errorBanner(productError));
-        children.push(
-            ui.row({ w: "full", gap: 8, justify: "end" }, [
-                ui.button({
-                    key: K("product-cancel"),
-                    text: T("cancel"),
-                    size: "small",
-                    variant: "ghost",
-                    onPress: view.Handler(() => dismiss()),
-                }),
-                ui.button({
-                    key: K("product-create"),
-                    text: T("work.product.create"),
-                    size: "small",
-                    variant: "contrast",
-                    loading: productBusy,
-                    disabled: productBusy || productNameEd.Text().trim() === "",
-                    onPress: view.Handler(() => void createProduct()),
-                }),
-            ]),
-        );
-        return ui.col({ key: K("product-body"), w: "full", gap: 10 }, children);
-    }
-
     function renderWorkItem(view, productID) {
         const version = `${localeId()}:${itemTitleEd.Version()}:${itemBodyEd.Version()}:${itemSig.Version()}`;
         void version; // tracking guard only; Memo wrap removed — cached node loses click focus (#399)
         const children = [
+            ui.text(T("work.newItem"), { size: 15, weight: "semibold", color: "text-strong" }),
+            ui.text(T("work.detail.title"), { size: 12, weight: "medium", color: "text-weak" }),
             ui.field({
                 key: K("item-title"),
                 editor: itemTitleEd,
@@ -393,13 +329,6 @@ function createDialogs(bundle) {
     function specs() {
         return [
             {
-                id: "product",
-                title: T("work.product.createTitle"),
-                size: "normal",
-                render: (view) => renderProduct(view),
-                onDismiss: () => dismiss(),
-            },
-            {
                 id: "work-item",
                 title: T("work.newItem"),
                 size: "normal",
@@ -423,14 +352,6 @@ function createDialogs(bundle) {
                 onDismiss: () => dismiss(),
             },
         ];
-    }
-
-    function openProductDialog() {
-        productNameEd.SetText("");
-        productBusy = false;
-        productError = "";
-        productSig.Fire();
-        Dialog.Open("product");
     }
 
     function openWorkItemDialog(productID) {
@@ -483,7 +404,6 @@ function createDialogs(bundle) {
 
     return {
         specs,
-        openProductDialog,
         openWorkItemDialog,
         setAiContext,
         setPlanContext,

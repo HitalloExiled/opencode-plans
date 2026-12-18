@@ -136,7 +136,7 @@ function duration(start, end) {
  * @param {(id: string) => void} bundle.removeProduct drops a product from the list
  * @param {() => string | undefined} bundle.consumePendingWorkItem a deep-link from a plan card
  * @param {() => boolean} bundle.isActive whether the overlay is on screen
- * @param {() => void} bundle.openProductDialog opens the product dialog
+ * @param {(product: object) => void} bundle.onProductCreated the Settings tab creation callback
  * @param {() => void} bundle.openWorkItemDialog opens the new-item dialog
  * @param {(input: { product: object, map: Array, item?: object, action: "create" | "edit" }) => void} bundle.openAiDialog
  * @param {(input: { detail: object, onPlanned: () => void }) => void} bundle.openPlanDialog
@@ -200,6 +200,8 @@ function createWorkBody(bundle) {
     let overviewSaving = false;
     let productSaving = false;
     let productDeleting = false;
+    let creating = false;
+    let createBusy = false;
     let modelInput = null;
 
     let loadGen = 0;
@@ -1065,6 +1067,7 @@ function createWorkBody(bundle) {
      * calls this whenever the selection changes and once on mount.
      */
     function syncProduct() {
+        creating = false; // any selection change leaves creation mode
         const product = selectedProduct();
         productNameEd.SetText(product?.name ?? "");
         productOverviewEd.SetText(product?.overview ?? "");
@@ -1159,10 +1162,13 @@ function createWorkBody(bundle) {
         return { title: T("work.product.empty.title"), hint: T("work.product.empty.hint") };
     }
 
-    /* ---------- dialog entry points (the dialogs live in dialogs.js) ---------- */
+    /* ---------- product creation (Configurações is the form) ---------- */
 
-    function createProduct() {
-        bundle.openProductDialog();
+    // The New product button no longer opens a dialog: creation lives on the
+    // Settings tab (Rafael, 2026-12-18 — the one-field dialog duplicated it).
+    function startCreate() {
+        creating = true;
+        requestTab("settings");
     }
 
     function openNewItem() {
@@ -1302,7 +1308,7 @@ function createWorkBody(bundle) {
                 text: T("work.product.new"),
                 size: "small",
                 variant: "ghost",
-                onPress: view.Handler(createProduct),
+                onPress: view.Handler(startCreate),
             }),
         );
         children.push(ui.box({ grow: 1 }));
@@ -2147,10 +2153,61 @@ function createWorkBody(bundle) {
 
     /* ---------- settings tab ---------- */
 
+    /** Creation mode: no product exists yet, or New product was clicked. The
+     *  name is the only required field; repositories arrive when an item is
+     *  planned into the product. */
+    function buildCreate(view) {
+        const children = [];
+        if (actionError !== "") children.push(errorBanner(view, actionError));
+        children.push(
+            ui.box({ w: "full", pad: 12, radius: 8, fill: "surface-1", border: "border-weak" }, [
+                ui.col({ w: "full", gap: 10 }, [
+                    ui.text(T("work.product.createTitle"), { size: 13, weight: "semibold", color: "text-strong" }),
+                    ui.field({ key: K("create-name"), editor: productNameEd, label: T("work.product.name") }),
+                    ui.text(T("work.product.reposHint"), { size: 12, color: "text-weak", wrap: true }),
+                    ui.row({ w: "full", gap: 8, align: "center" }, [
+                        ui.button({
+                            key: K("create-save"),
+                            text: T("work.product.save"),
+                            size: "small",
+                            variant: "contrast",
+                            loading: createBusy,
+                            disabled: createBusy || productNameEd.Text().trim() === "",
+                            onPress: view.Handler(() => void createFromSettings()),
+                        }),
+                    ]),
+                ]),
+            ]),
+        );
+        return ui.col({ key: K("settings-create"), w: "full", grow: 1, gap: 10, scrollY: true }, children);
+    }
+
+    async function createFromSettings() {
+        const name = productNameEd.Text().trim();
+        if (!name || createBusy) return;
+        createBusy = true;
+        actionError = "";
+        uiSig.Fire();
+        try {
+            const result = await bundle.api.createProduct({ name });
+            if (!result?.ok || !result.product) {
+                throw new Error(result?.error ?? T("work.product.error"));
+            }
+            // init.js upserts, selects and keeps the overlay on Configurações —
+            // now in edit mode for the product just created.
+            bundle.onProductCreated(result.product);
+        } catch (cause) {
+            actionError = errorMessage(cause);
+        } finally {
+            createBusy = false;
+            uiSig.Fire();
+        }
+    }
+
     function buildSettings(view) {
         const product = selectedProduct();
-        if (!product) {
-            return emptyStateNode("workspace", T("work.product.selectTitle"), T("work.product.selectHint"));
+        if (creating || !product) {
+            return buildCreate(view);
         }
         const children = [];
 
@@ -2344,10 +2401,11 @@ function createWorkBody(bundle) {
     function render(view) {
         // The product identity rides the version: init.js mutates the product
         // list (create/rename/delete/select) and fires its own signal, so the
-        // overlay re-renders and the Memo must see the new selection.
+        // overlay re-renders and the body sees the new selection.
         const product = selectedProduct();
         const version = `${localeId()}:${listSig.Version()}:${detailSig.Version()}:${uiSig.Version()}:${runSig.Version()}:${execSig.Version()}:${graph.version()}:${bundle.productID() ?? ""}:${bundle.products().length}:${product?.name ?? ""}`;
-        return view.Memo(K("body"), version, () => buildWork(view));
+        void version; // tracking guard only; Memo wrap removed — pointer-focus killer (#399)
+        return buildWork(view);
     }
 
     /* ---------- triggers ---------- */

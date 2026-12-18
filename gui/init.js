@@ -309,7 +309,7 @@ module.exports = plugin.defineWindow((ctx) => {
             return id ?? undefined;
         },
         isActive: () => Dialog.IsOpen("overlay") && overlayMode === "work",
-        openProductDialog,
+        onProductCreated,
         openWorkItemDialog,
         openAiDialog,
         openPlanDialog,
@@ -319,7 +319,6 @@ module.exports = plugin.defineWindow((ctx) => {
         ctx,
         api: overlayApi,
         getServer: getOverlayServer,
-        onProductCreated,
         onWorkItemCreated,
         onDialogClosed,
     });
@@ -345,11 +344,6 @@ module.exports = plugin.defineWindow((ctx) => {
 
     // Dialog.Open closes the sibling dialogs, so remember whether the overlay
     // was up before a dialog takes its place; onDialogClosed brings it back.
-    function openProductDialog() {
-        overlayWasOpen = Dialog.IsOpen("overlay");
-        dialogs.openProductDialog();
-    }
-
     function openWorkItemDialog(product) {
         overlayWasOpen = Dialog.IsOpen("overlay");
         // work.js passes the product; the dialog contract takes its id.
