@@ -38,6 +38,8 @@ const VIEW_INITIAL = Object.freeze({
 });
 /** The legacy steps pane clamped at 120; the body pane keeps the same floor. */
 const BODY_HEIGHT_MIN = 120;
+/** The legacy chunked scroll: the list grows 20 rows at a time. */
+const CHUNK_SIZE = 20;
 
 /**
  * Status pill tones. The Tone enum is the four below plus nothing for
@@ -100,6 +102,7 @@ function createPlansBody(bundle) {
     let statusFilter = "active";
     let scopeFilter = "session";
     let projectFilter = [];
+    let visibleCount = CHUNK_SIZE;
     let bodyHeight = VIEW_INITIAL.bodyHeight;
     let lastServer;
     let loadGen = 0;
@@ -244,6 +247,7 @@ function createPlansBody(bundle) {
             total = null;
             detail = null;
             selectedID = null;
+            visibleCount = CHUNK_SIZE;
         }
 
         const routed = bundle.getSessionId();
@@ -562,6 +566,7 @@ function createPlansBody(bundle) {
     function changeStatusFilter(value) {
         if (value === statusFilter) return;
         statusFilter = value;
+        visibleCount = CHUNK_SIZE;
         selectedID = null;
         detail = null;
         filterSig.Fire();
@@ -572,6 +577,7 @@ function createPlansBody(bundle) {
     function changeScopeFilter(value) {
         if (value === scopeFilter) return;
         scopeFilter = value;
+        visibleCount = CHUNK_SIZE;
         selectedID = null;
         detail = null;
         filterSig.Fire();
@@ -583,6 +589,7 @@ function createPlansBody(bundle) {
         projectFilter = projectFilter.includes(value)
             ? projectFilter.filter((item) => item !== value)
             : [...projectFilter, value];
+        visibleCount = CHUNK_SIZE;
         filterSig.Fire();
         mirror();
     }
@@ -590,6 +597,7 @@ function createPlansBody(bundle) {
     function clearProjects() {
         if (projectFilter.length === 0) return;
         projectFilter = [];
+        visibleCount = CHUNK_SIZE;
         filterSig.Fire();
         mirror();
     }
@@ -950,30 +958,35 @@ function createPlansBody(bundle) {
                 ])
             );
         } else {
-            // The virtual list replaces the legacy chunked scroll: every row
-            // is built, only the visible ones are kept.
+            // The legacy chunked scroll, restored: plain rows grow CHUNK_SIZE
+            // at a time and load more as the reader nears the bottom. Plain
+            // rows also keep plugin-owned icons working — the host does not
+            // resolve them inside virtualList rows.
+            const slice = ordered.slice(0, visibleCount);
+            const rows = [];
+            slice.forEach((plan, index) => {
+                if (modal && (index === 0 || projectKeyOf(slice[index - 1]) !== projectKeyOf(plan))) {
+                    rows.push(
+                        ui.text(projectSectionLabel(projectKeyOf(plan)), { size: 11, weight: "medium", color: "text-weak", pt: 6 })
+                    );
+                }
+                rows.push(card(view, plan));
+            });
             children.push(
-                ui.virtualList({
+                ui.col({
                     key: K("plans-list"),
                     w: "full",
                     grow: 1,
-                    count: ordered.length,
-                    estimatedRowHeight: 96,
                     gap: 6,
-                    version: `${localeId()}:${listSig.Version()}:${filterSig.Version()}:${selSig.Version()}:${execSig.Version()}`,
-                    rowKey: (index) => String(ordered[index].id),
-                    renderRow: (index) => {
-                        const plan = ordered[index];
-                        const rows = [];
-                        if (modal && (index === 0 || projectKeyOf(ordered[index - 1]) !== projectKeyOf(plan))) {
-                            rows.push(
-                                ui.text(projectSectionLabel(projectKeyOf(plan)), { size: 11, weight: "medium", color: "text-weak", pt: 6 })
-                            );
+                    scrollY: true,
+                    focusable: true,
+                    onScroll: view.Handler((event) => {
+                        if (visibleCount < ordered.length && (event?.fy ?? 0) > 0.85) {
+                            visibleCount += CHUNK_SIZE;
+                            listSig.Fire();
                         }
-                        rows.push(card(view, plan));
-                        return ui.col({ w: "full", gap: 4 }, rows);
-                    },
-                })
+                    }),
+                }, rows)
             );
         }
 
@@ -1352,6 +1365,7 @@ function createPlansBody(bundle) {
     // on a debounce (the legacy refetched nothing on query).
     let searchTimer = null;
     query.Changed.Connect(() => {
+        visibleCount = CHUNK_SIZE;
         filterSig.Fire();
         if (searchTimer) task.cancel(searchTimer);
         searchTimer = task.delay(0.25, () => {
