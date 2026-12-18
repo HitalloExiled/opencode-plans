@@ -226,165 +226,162 @@ function createDialogs(bundle) {
 
     function renderProduct(view) {
         const version = `${localeId()}:${productNameEd.Version()}:${productSig.Version()}`;
-        return view.Memo(K("product"), version, () => {
-            const children = [
-                ui.field({
-                    key: K("product-name"),
-                    editor: productNameEd,
-                    label: T("work.product.name"),
-                    placeholder: T("work.product.nameHint"),
-                    onSubmit: view.Handler(() => void createProduct()),
+        void version; // tracking guard only; Memo wrap removed — cached node loses click focus (#399)
+        const children = [
+            ui.field({
+                key: K("product-name"),
+                editor: productNameEd,
+                label: T("work.product.name"),
+                placeholder: T("work.product.nameHint"),
+                onSubmit: view.Handler(() => void createProduct()),
+            }),
+            ui.text(T("work.product.reposHint"), { size: 12, color: "text-weak", wrap: true }),
+        ];
+        if (productError !== "") children.push(errorBanner(productError));
+        children.push(
+            ui.row({ w: "full", gap: 8, justify: "end" }, [
+                ui.button({
+                    key: K("product-cancel"),
+                    text: T("cancel"),
+                    size: "small",
+                    variant: "ghost",
+                    onPress: view.Handler(() => dismiss()),
                 }),
-                ui.text(T("work.product.reposHint"), { size: 12, color: "text-weak", wrap: true }),
-            ];
-            if (productError !== "") children.push(errorBanner(productError));
-            children.push(
-                ui.row({ w: "full", gap: 8, justify: "end" }, [
-                    ui.button({
-                        key: K("product-cancel"),
-                        text: T("cancel"),
-                        size: "small",
-                        variant: "ghost",
-                        onPress: view.Handler(() => dismiss()),
-                    }),
-                    ui.button({
-                        key: K("product-create"),
-                        text: T("work.product.create"),
-                        size: "small",
-                        variant: "contrast",
-                        loading: productBusy,
-                        disabled: productBusy || productNameEd.Text().trim() === "",
-                        onPress: view.Handler(() => void createProduct()),
-                    }),
-                ]),
-            );
-            return ui.col({ key: K("product-body"), w: "full", gap: 10 }, children);
-        });
+                ui.button({
+                    key: K("product-create"),
+                    text: T("work.product.create"),
+                    size: "small",
+                    variant: "contrast",
+                    loading: productBusy,
+                    disabled: productBusy || productNameEd.Text().trim() === "",
+                    onPress: view.Handler(() => void createProduct()),
+                }),
+            ]),
+        );
+        return ui.col({ key: K("product-body"), w: "full", gap: 10 }, children);
     }
 
     function renderWorkItem(view, productID) {
         const version = `${localeId()}:${itemTitleEd.Version()}:${itemBodyEd.Version()}:${itemSig.Version()}`;
-        return view.Memo(K("work-item"), version, () => {
-            const children = [
-                ui.field({
-                    key: K("item-title"),
-                    editor: itemTitleEd,
-                    label: T("work.detail.title"),
-                    placeholder: T("work.newItem.placeholder"),
-                    onSubmit: view.Handler(() => void createItem(productID)),
+        void version; // tracking guard only; Memo wrap removed — cached node loses click focus (#399)
+        const children = [
+            ui.field({
+                key: K("item-title"),
+                editor: itemTitleEd,
+                label: T("work.detail.title"),
+                placeholder: T("work.newItem.placeholder"),
+                onSubmit: view.Handler(() => void createItem(productID)),
+            }),
+            ui.col({ w: "full", gap: 4 }, [
+                ui.text(T("work.detail.body"), { size: 12, color: "text-weak" }),
+                ui.field({ key: K("item-body"), editor: itemBodyEd, multiline: true, h: 96 }),
+            ]),
+            ui.text(T("work.newItem.hint"), { size: 12, color: "text-weak", wrap: true }),
+        ];
+        if (itemError !== "") children.push(errorBanner(itemError));
+        children.push(
+            ui.row({ w: "full", gap: 8, justify: "end" }, [
+                ui.button({
+                    key: K("item-cancel"),
+                    text: T("cancel"),
+                    size: "small",
+                    variant: "ghost",
+                    onPress: view.Handler(() => dismiss()),
                 }),
-                ui.col({ w: "full", gap: 4 }, [
-                    ui.text(T("work.detail.body"), { size: 12, color: "text-weak" }),
-                    ui.field({ key: K("item-body"), editor: itemBodyEd, multiline: true, h: 96 }),
-                ]),
-                ui.text(T("work.newItem.hint"), { size: 12, color: "text-weak", wrap: true }),
-            ];
-            if (itemError !== "") children.push(errorBanner(itemError));
-            children.push(
-                ui.row({ w: "full", gap: 8, justify: "end" }, [
-                    ui.button({
-                        key: K("item-cancel"),
-                        text: T("cancel"),
-                        size: "small",
-                        variant: "ghost",
-                        onPress: view.Handler(() => dismiss()),
-                    }),
-                    ui.button({
-                        key: K("item-create"),
-                        text: T("work.newItem.add"),
-                        size: "small",
-                        variant: "contrast",
-                        loading: itemBusy,
-                        disabled: itemBusy || itemTitleEd.Text().trim() === "",
-                        onPress: view.Handler(() => void createItem(productID)),
-                    }),
-                ]),
-            );
-            return ui.col({ key: K("work-item-body"), w: "full", gap: 10 }, children);
-        });
+                ui.button({
+                    key: K("item-create"),
+                    text: T("work.newItem.add"),
+                    size: "small",
+                    variant: "contrast",
+                    loading: itemBusy,
+                    disabled: itemBusy || itemTitleEd.Text().trim() === "",
+                    onPress: view.Handler(() => void createItem(productID)),
+                }),
+            ]),
+        );
+        return ui.col({ key: K("work-item-body"), w: "full", gap: 10 }, children);
     }
 
     function renderPicker(view, mode) {
         const version = `${localeId()}:${pathEd.Version()}:${pickerSig.Version()}`;
-        return view.Memo(K(`picker-${mode}`), version, () => {
-            const hint = mode === "plan" ? T("work.plan.dialog.hint") : T("work.ai.dialog.hint");
-            const children = [ui.text(hint, { size: 12, color: "text-weak", wrap: true })];
+        void version; // tracking guard only; Memo wrap removed — cached node loses click focus (#399)
+        const hint = mode === "plan" ? T("work.plan.dialog.hint") : T("work.ai.dialog.hint");
+        const children = [ui.text(hint, { size: 12, color: "text-weak", wrap: true })];
 
-            if (projectsLoading) {
-                children.push(loadingRow(T("work.loading")));
-            } else if (projects.length === 0) {
-                children.push(ui.text(T("work.plan.dialog.empty"), { size: 12, color: "text-weak" }));
-            } else {
-                const selected = pathEd.Text().trim();
-                children.push(
-                    ui.listbox(
-                        {
-                            key: K(`picker-list-${mode}`),
-                            w: "full",
-                            gap: 4,
-                            maxH: 240,
-                            scrollY: true,
-                            label: T("work.plan.dialog.projects"),
-                        },
-                        projects.map((project) =>
-                            ui.option(
-                                {
-                                    key: K(`picker-option-${project.id}`),
-                                    focusable: true,
-                                    selected: selected === project.directory,
-                                    label: `${project.name} — ${project.directory}`,
-                                    onPress: view.Handler(() => void confirmPicker(mode, project.directory)),
-                                },
-                                [
-                                    ui.text(project.name, { size: 13, color: "text-base", wrap: true }),
-                                    ui.text(project.directory, { size: 11, color: "text-weaker", wrap: true }),
-                                ],
-                            ),
+        if (projectsLoading) {
+            children.push(loadingRow(T("work.loading")));
+        } else if (projects.length === 0) {
+            children.push(ui.text(T("work.plan.dialog.empty"), { size: 12, color: "text-weak" }));
+        } else {
+            const selected = pathEd.Text().trim();
+            children.push(
+                ui.listbox(
+                    {
+                        key: K(`picker-list-${mode}`),
+                        w: "full",
+                        gap: 4,
+                        maxH: 240,
+                        scrollY: true,
+                        label: T("work.plan.dialog.projects"),
+                    },
+                    projects.map((project) =>
+                        ui.option(
+                            {
+                                key: K(`picker-option-${project.id}`),
+                                focusable: true,
+                                selected: selected === project.directory,
+                                label: `${project.name} — ${project.directory}`,
+                                onPress: view.Handler(() => void confirmPicker(mode, project.directory)),
+                            },
+                            [
+                                ui.text(project.name, { size: 13, color: "text-base", wrap: true }),
+                                ui.text(project.directory, { size: 11, color: "text-weaker", wrap: true }),
+                            ],
                         ),
                     ),
-                );
-            }
+                ),
+            );
+        }
 
-            children.push(
-                ui.field({
-                    key: K(`picker-path-${mode}`),
-                    editor: pathEd,
-                    placeholder: T("work.plan.dialog.pathPlaceholder"),
-                    onSubmit: view.Handler((event) => void confirmPicker(mode, event.text)),
+        children.push(
+            ui.field({
+                key: K(`picker-path-${mode}`),
+                editor: pathEd,
+                placeholder: T("work.plan.dialog.pathPlaceholder"),
+                onSubmit: view.Handler((event) => void confirmPicker(mode, event.text)),
+            }),
+        );
+
+        if (pickerError !== "") children.push(errorBanner(pickerError));
+
+        const confirmLabel =
+            mode === "plan"
+                ? T("work.plan")
+                : aiState?.action === "edit"
+                  ? T("work.ai.edit.button")
+                  : T("work.ai.create.button");
+        children.push(
+            ui.row({ w: "full", gap: 8, justify: "end" }, [
+                ui.button({
+                    key: K(`picker-cancel-${mode}`),
+                    text: T("cancel"),
+                    size: "small",
+                    variant: "ghost",
+                    onPress: view.Handler(() => dismiss()),
                 }),
-            );
+                ui.button({
+                    key: K(`picker-confirm-${mode}`),
+                    text: confirmLabel,
+                    size: "small",
+                    variant: "contrast",
+                    loading: pickerBusy,
+                    disabled: pickerBusy,
+                    onPress: view.Handler(() => void confirmPicker(mode, pathEd.Text())),
+                }),
+            ]),
+        );
 
-            if (pickerError !== "") children.push(errorBanner(pickerError));
-
-            const confirmLabel =
-                mode === "plan"
-                    ? T("work.plan")
-                    : aiState?.action === "edit"
-                      ? T("work.ai.edit.button")
-                      : T("work.ai.create.button");
-            children.push(
-                ui.row({ w: "full", gap: 8, justify: "end" }, [
-                    ui.button({
-                        key: K(`picker-cancel-${mode}`),
-                        text: T("cancel"),
-                        size: "small",
-                        variant: "ghost",
-                        onPress: view.Handler(() => dismiss()),
-                    }),
-                    ui.button({
-                        key: K(`picker-confirm-${mode}`),
-                        text: confirmLabel,
-                        size: "small",
-                        variant: "contrast",
-                        loading: pickerBusy,
-                        disabled: pickerBusy,
-                        onPress: view.Handler(() => void confirmPicker(mode, pathEd.Text())),
-                    }),
-                ]),
-            );
-
-            return ui.col({ key: K(`picker-body-${mode}`), w: "full", gap: 10 }, children);
-        });
+        return ui.col({ key: K(`picker-body-${mode}`), w: "full", gap: 10 }, children);
     }
 
     /* ---------- specs and open functions ---------- */
