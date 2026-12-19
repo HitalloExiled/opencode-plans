@@ -1771,6 +1771,13 @@ function createWorkBody(bundle) {
                         data: entry.item.id,
                         label: entry.item.title,
                         disabled: placing,
+                        // The drag source carries the drag cursor: while the
+                        // gesture holds the pointer the engine reads the pressed
+                        // element's cursor and walks up its ancestors
+                        // (resolve.rs cursor_origin), so this is what shows while
+                        // dragging. The title link sets its own pointer cursor
+                        // over its subtree (nearest node wins).
+                        cursor: dragging ? "grabbing" : "grab",
                         onDragStart: view.Handler((event) => {
                             if (placing) return;
                             draggingId = event?.data ?? entry.item.id;
@@ -1792,10 +1799,6 @@ function createWorkBody(bundle) {
                                 fill: "surface-1",
                                 border: overKey === zoneKey ? "border-focus" : "border-weak",
                                 hover: "surface-hover",
-                                // Drag cursor over the body (the drag surface),
-                                // grabbing while it drags; the title sets its own
-                                // pointer cursor over its subtree.
-                                cursor: dragging ? "grabbing" : "grab",
                                 opacity: dragging ? 0.45 : 1,
                                 layout: true,
                                 enter: "fade slide-up",
