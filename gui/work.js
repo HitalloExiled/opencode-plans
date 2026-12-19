@@ -8,8 +8,11 @@
 // verified bridge to, so the surface polls every 3 s while it is on screen
 // and reloads after every action (the plans body does the same).
 //
-// The board keeps drag-and-drop through `ui.dragItem`/`ui.dropZone` (the
-// host draws the drop feedback); the legacy canvas graph lives in graph.js.
+// The board keeps drag-and-drop through `ui.dragItem`/`ui.dropZone`: the title
+// is the link to the work item and the card body is the drag surface. The host
+// draws no drag ghost on the 2.6.x desktops (the overlay landed later), so no
+// plugin-side feedback is drawn either — `label` keeps the host's native pill
+// meaningful where the desktop ships it; the legacy canvas graph is in graph.js.
 
 const ui = require("@opencode/ui");
 
@@ -1585,18 +1588,19 @@ function createWorkBody(bundle) {
     }
 
     /**
-     * One item card, shared by the list and the board: press opens the detail,
-     * the action icon button plans or executes. The press guard ignores events
-     * that came from the nested button (its own key).
+     * The card's two rows — title + pills, then action + progress — shared by the
+     * list and the board. The board swaps the plain title for its link node and
+     * nests the rows in the drag surface; the list makes the whole card the
+     * control.
      */
-    function cardNode(view, item, cardKey) {
+    function cardRows(view, item, titleNode) {
         const summary = plansByItem().get(item.id);
         const pending = pendingDeps(item);
         const actionBlocked = pending.length > 0;
         const running = !isTerminalWorkStatus(item.status) && executingItem(item.id);
 
         const headChildren = [
-            ui.text(item.title, { size: 13, weight: "medium", color: "text-strong", grow: 1, wrap: true }),
+            titleNode ?? ui.text(item.title, { size: 13, weight: "medium", color: "text-strong", grow: 1, wrap: true }),
         ];
         if (item.origin === "agent") headChildren.push(statusPill(T("work.agent"), "accent"));
         const runStatus = runItems().get(item.id);
@@ -1633,6 +1637,18 @@ function createWorkBody(bundle) {
             }
         }
 
+        return [
+            ui.row({ w: "full", gap: 8, align: "center" }, headChildren),
+            ui.row({ w: "full", gap: 8, align: "center" }, progressChildren),
+        ];
+    }
+
+    /**
+     * One item card. Press opens the detail, the action icon button plans or
+     * executes; the press guard ignores events from the nested button (its key).
+     * The list uses this control card as-is; the board wraps it with a grip.
+     */
+    function cardNode(view, item, cardKey) {
         return ui.col(
             {
                 key: cardKey,
@@ -1643,17 +1659,14 @@ function createWorkBody(bundle) {
                 fill: "surface-1",
                 border: "border-weak",
                 hover: "surface-hover",
-                focusable: true,
                 label: item.title,
+                focusable: true,
                 onPress: view.Handler((event) => {
                     if (event?.key !== undefined && event.key !== cardKey) return;
                     openItem(item.id);
                 }),
             },
-            [
-                ui.row({ w: "full", gap: 8, align: "center" }, headChildren),
-                ui.row({ w: "full", gap: 8, align: "center" }, progressChildren),
-            ],
+            cardRows(view, item),
         );
     }
 
@@ -1679,10 +1692,45 @@ function createWorkBody(bundle) {
     }
 
     function boardCard(view, entry, status, index) {
-        const cardKey = K(`board-card-${entry.item.id}`);
+        const zoneKey = K(`board-drop-${entry.item.id}`);
+        const titleKey = K(`board-title-${entry.item.id}`);
+        // The title is the link to the work item (pointer and keyboard); the rest
+        // of the card is the drag surface. Contract 1.15 routes the press to the
+        // innermost control, so a press on the title opens the detail and a press
+        // on the body arms the dragItem — no handle, and no click-vs-drag
+        // disambiguation on one node (the contract has neither). The link
+        // affordance is the hover highlight: plain title color at rest.
+        const titleLink = ui.col(
+            {
+                key: titleKey,
+                grow: 1,
+                role: "link",
+                label: entry.item.title,
+                focusable: true,
+                onPress: view.Handler((event) => {
+                    if (event?.key !== undefined && event.key !== titleKey) return;
+                    openItem(entry.item.id);
+                }),
+            },
+            [
+                ui.col(
+                    { hoverGroup: true },
+                    [
+                        ui.text(entry.item.title, {
+                            size: 13,
+                            weight: "medium",
+                            color: "text-strong",
+                            hoverGroupColor: "text-interactive",
+                            grow: 1,
+                            wrap: true,
+                        }),
+                    ],
+                ),
+            ],
+        );
         return ui.dropZone(
             {
-                key: K(`board-drop-${entry.item.id}`),
+                key: zoneKey,
                 group: BOARD_DRAG_GROUP,
                 w: "full",
                 onDrop: view.Handler((event) => {
@@ -1692,6 +1740,8 @@ function createWorkBody(bundle) {
                 }),
             },
             [
+                // `label` feeds the host's native drag ghost where the desktop
+                // ships one (newer than 2.6.x); the plugin draws no feedback.
                 ui.dragItem(
                     {
                         key: K(`board-drag-${entry.item.id}`),
@@ -1700,7 +1750,20 @@ function createWorkBody(bundle) {
                         label: entry.item.title,
                         disabled: placing,
                     },
-                    [cardNode(view, entry.item, cardKey)],
+                    [
+                        ui.col(
+                            {
+                                w: "full",
+                                gap: 6,
+                                pad: 10,
+                                radius: 8,
+                                fill: "surface-1",
+                                border: "border-weak",
+                                hover: "surface-hover",
+                            },
+                            cardRows(view, entry.item, titleLink),
+                        ),
+                    ],
                 ),
             ],
         );
@@ -1723,8 +1786,11 @@ function createWorkBody(bundle) {
                 {
                     key: K(`board-col-${column.status}`),
                     group: BOARD_DRAG_GROUP,
-                    w: 280,
-                    minW: 280,
+                    // Legacy parity: the columns stretch across the board
+                    // (`flex: 1 1 0; min-width: 180px`) — responsive width, no
+                    // fixed size and no dead margin on wide screens.
+                    grow: 1,
+                    minW: 180,
                     pad: 8,
                     radius: 8,
                     fill: "surface-1",
@@ -1736,7 +1802,17 @@ function createWorkBody(bundle) {
                 children,
             );
         });
-        return ui.row({ w: "full", grow: 1, gap: 10, scrollX: true }, columns);
+        // No `scrollX` on this row: a scroll viewport lays its content out at
+        // the natural width (max-content), so `grow` children inside one do NOT
+        // share the viewport width — measured twice: columns direct in a
+        // `scrollX` row come out content-sized and uneven, and wrapping them in
+        // a plain inner row inside a `scrollX` row is uneven too (last column at
+        // its min-content). A plain row distributes the free space like CSS
+        // flex, so `grow: 1` + `minW: 180` stretch the columns evenly (measured
+        // 241/241/242/241/242 at a 1247 pt board); below the minimum the columns
+        // overflow the row instead of scrolling (no contract width read to make
+        // the viewport conditional).
+        return ui.row({ w: "full", grow: 1, gap: 10 }, columns);
     }
 
     /* ---------- detail ---------- */
