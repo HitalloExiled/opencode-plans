@@ -161,6 +161,7 @@ function createWorkBody(bundle) {
     const uiSig = ctx.CreateSignal();
     const runSig = ctx.CreateSignal();
     const execSig = ctx.CreateSignal();
+    const dragSig = ctx.CreateSignal();
 
     /* ---------- state (legacy createSignals, as closures) ---------- */
 
@@ -190,6 +191,11 @@ function createWorkBody(bundle) {
     let showDropped = false;
     let planState = "all";
     let placing = false;
+    /** Drag feedback state. The 2.6.x desktops draw no native drag ghost, so the
+     * plugin draws its own: the source dims while it drags, the hovered zone takes
+     * the focus border, and the drop settles with presence/layout motion. */
+    let draggingId = "";
+    let overKey = "";
     let run = null;
     let preflight = null;
     let preflightBusy = false;
@@ -1691,9 +1697,16 @@ function createWorkBody(bundle) {
         return ui.col({ key: K("list-scroll"), w: "full", grow: 1, gap: 8, scrollY: true }, nodes);
     }
 
+    function setOverKey(key) {
+        if (overKey === key) return;
+        overKey = key;
+        dragSig.Fire();
+    }
+
     function boardCard(view, entry, status, index) {
         const zoneKey = K(`board-drop-${entry.item.id}`);
         const titleKey = K(`board-title-${entry.item.id}`);
+        const dragging = draggingId === entry.item.id;
         // The title is the link to the work item (pointer and keyboard); the rest
         // of the card is the drag surface. Contract 1.15 routes the press to the
         // innermost control, so a press on the title opens the detail and a press
@@ -1707,6 +1720,9 @@ function createWorkBody(bundle) {
                 role: "link",
                 label: entry.item.title,
                 focusable: true,
+                // The title is a link: pointer cursor at rest, never the drag
+                // cursor — the dragItem's cursor would otherwise cover it.
+                cursor: dragging ? "grabbing" : "pointer",
                 onPress: view.Handler((event) => {
                     if (event?.key !== undefined && event.key !== titleKey) return;
                     openItem(entry.item.id);
@@ -1733,15 +1749,21 @@ function createWorkBody(bundle) {
                 key: zoneKey,
                 group: BOARD_DRAG_GROUP,
                 w: "full",
+                onDragOver: view.Handler(() => setOverKey(zoneKey)),
                 onDrop: view.Handler((event) => {
                     // before/inside land at the card's index; after lands past it.
                     const position = event?.placement === "after" ? index + 1 : index;
+                    overKey = "";
                     boardDrop(event, status, position);
                 }),
             },
             [
                 // `label` feeds the host's native drag ghost where the desktop
-                // ships one (newer than 2.6.x); the plugin draws no feedback.
+                // ships one (newer than 2.6.x). The 2.6.x desktops draw nothing,
+                // so the plugin draws its own drag feedback: the cursor turns
+                // grabbing and the source dims while it drags, the hovered zone
+                // takes the focus border, and the drop settles with presence and
+                // layout motion.
                 ui.dragItem(
                     {
                         key: K(`board-drag-${entry.item.id}`),
@@ -1749,6 +1771,16 @@ function createWorkBody(bundle) {
                         data: entry.item.id,
                         label: entry.item.title,
                         disabled: placing,
+                        onDragStart: view.Handler((event) => {
+                            if (placing) return;
+                            draggingId = event?.data ?? entry.item.id;
+                            dragSig.Fire();
+                        }),
+                        onDragEnd: view.Handler(() => {
+                            draggingId = "";
+                            overKey = "";
+                            dragSig.Fire();
+                        }),
                     },
                     [
                         ui.col(
@@ -1758,8 +1790,16 @@ function createWorkBody(bundle) {
                                 pad: 10,
                                 radius: 8,
                                 fill: "surface-1",
-                                border: "border-weak",
+                                border: overKey === zoneKey ? "border-focus" : "border-weak",
                                 hover: "surface-hover",
+                                // Drag cursor over the body (the drag surface),
+                                // grabbing while it drags; the title sets its own
+                                // pointer cursor over its subtree.
+                                cursor: dragging ? "grabbing" : "grab",
+                                opacity: dragging ? 0.45 : 1,
+                                layout: true,
+                                enter: "fade slide-up",
+                                exit: "fade",
                             },
                             cardRows(view, entry.item, titleLink),
                         ),
@@ -1782,9 +1822,10 @@ function createWorkBody(bundle) {
                     ? cards
                     : [ui.text(T("work.board.empty"), { size: 12, color: "text-weak" })]),
             ];
+            const colKey = K(`board-col-${column.status}`);
             return ui.dropZone(
                 {
-                    key: K(`board-col-${column.status}`),
+                    key: colKey,
                     group: BOARD_DRAG_GROUP,
                     // Legacy parity: the columns stretch across the board
                     // (`flex: 1 1 0; min-width: 180px`) — responsive width, no
@@ -1794,10 +1835,14 @@ function createWorkBody(bundle) {
                     pad: 8,
                     radius: 8,
                     fill: "surface-1",
-                    border: "border-weak",
+                    border: overKey === colKey ? "border-focus" : "border-weak",
                     role: "region",
                     label: T(`work.status.${column.status}`),
-                    onDrop: view.Handler((event) => boardDrop(event, column.status, column.items.length)),
+                    onDragOver: view.Handler(() => setOverKey(colKey)),
+                    onDrop: view.Handler((event) => {
+                        overKey = "";
+                        boardDrop(event, column.status, column.items.length);
+                    }),
                 },
                 children,
             );
@@ -2479,7 +2524,7 @@ function createWorkBody(bundle) {
         // list (create/rename/delete/select) and fires its own signal, so the
         // overlay re-renders and the body sees the new selection.
         const product = selectedProduct();
-        const version = `${localeId()}:${listSig.Version()}:${detailSig.Version()}:${uiSig.Version()}:${runSig.Version()}:${execSig.Version()}:${graph.version()}:${bundle.productID() ?? ""}:${bundle.products().length}:${product?.name ?? ""}`;
+        const version = `${localeId()}:${listSig.Version()}:${detailSig.Version()}:${uiSig.Version()}:${runSig.Version()}:${execSig.Version()}:${dragSig.Version()}:${graph.version()}:${bundle.productID() ?? ""}:${bundle.products().length}:${product?.name ?? ""}`;
         void version; // tracking guard only; Memo wrap removed — pointer-focus killer (#399)
         return buildWork(view);
     }
