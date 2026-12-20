@@ -6,8 +6,12 @@
 // blink), and the viewport pans on pointer drag, zooms on wheel and header
 // buttons, and resets with Fit. Hovering a node highlights its edges and
 // dims the rest; clicking a solid edge removes it (confirm); implicit edges
-// are dashed and read-only. The "+" handle still opens the add menu (the
-// legacy drag-link became a menu in the port).
+// are dashed and read-only. Dragging a card onto another card adds the
+// dependency — the legacy gesture, restored on the surface's pointer
+// handlers: the card body is inert (no press or hover handler), so a press
+// on it falls through to the surface beneath, which hit-tests the card and
+// runs the link gesture (captured for the whole drag); the "+" handle keeps
+// the menu path beside it.
 //
 // Degradations against the legacy, both contract-driven:
 // - the edge raster is 1x (the contract exposes no device-pixel ratio), so
@@ -324,6 +328,11 @@ function createWorkGraph(bundle) {
     let panY = 0;
     let hovered = null;
     let panning = null; // { refX, refY, tx0, ty0 } while the pointer drags
+    // Link-drag state (the legacy gesture, restored on the surface handlers):
+    // the card the pointer pressed while dragging, and the card it drags over
+    // (the drop target).
+    let linkDragFrom = null;
+    let overNode = null;
 
     const sig = ctx.CreateSignal();
 
@@ -338,6 +347,8 @@ function createWorkGraph(bundle) {
             graph = null;
             announcement = "";
             hovered = null;
+            linkDragFrom = null;
+            overNode = null;
             resetViewState();
         }
         if (!productID) {
@@ -412,24 +423,92 @@ function createWorkGraph(bundle) {
         panY = 0;
     }
 
+    /** The node whose card covers a world-space point, or null. */
+    function nodeAt(worldX, worldY) {
+        if (!graph) return null;
+        const layout = layoutWorkGraph(graph.nodes, graph.edges);
+        for (const placement of layout.placements) {
+            if (
+                worldX >= placement.x && worldX <= placement.x + GRAPH_NODE_WIDTH &&
+                worldY >= placement.y && worldY <= placement.y + GRAPH_NODE_HEIGHT
+            ) {
+                return placement.id;
+            }
+        }
+        return null;
+    }
+
+    /** Pressing a card body starts the link drag (the legacy gesture). */
+    function startLink(nodeID) {
+        if (linkDragFrom) return;
+        linkDragFrom = nodeID;
+        overNode = null;
+        sig.Fire();
+    }
+
     function onSurfaceDown(event) {
+        // A link left armed by a gesture that ended off the surface is
+        // abandoned by the next press.
+        if (linkDragFrom) {
+            linkDragFrom = null;
+            overNode = null;
+        }
+        // The card body is inert: the press falls through to the surface, which
+        // hit-tests the card and starts the link — a card press never pans. The
+        // title link and the foot buttons are controls and consume their own
+        // presses (contract 1.15 routes it to the innermost one).
+        const node = nodeAt((event.x ?? 0) / zoom, (event.y ?? 0) / zoom);
+        if (node) {
+            startLink(node);
+            return;
+        }
         panning = { refX: event.x ?? 0, refY: event.y ?? 0, tx0: panX, ty0: panY };
         sig.Fire(); // the cursor flips to grabbing
     }
 
     function onSurfaceMove(event) {
-        if (!panning) return;
-        // Surface coordinates are element points, and the element moves with
-        // the pan during the gesture: each event's (e - ref) already excludes
-        // what was applied, so adding it to the current pan keeps the content
-        // glued to the pointer — measured 1:1 on the 2.6.4 host (a drag of
-        // +120 screen px lands the pan at +120).
-        panX += (event.x ?? 0) - panning.refX;
-        panY += (event.y ?? 0) - panning.refY;
-        sig.Fire();
+        if (linkDragFrom) {
+            // Captured gesture: track the drop target under the pointer.
+            const hit = nodeAt((event.x ?? 0) / zoom, (event.y ?? 0) / zoom);
+            if (hit !== overNode) {
+                overNode = hit;
+                sig.Fire();
+            }
+            return;
+        }
+        if (panning) {
+            // Surface coordinates are element points, and the element moves with
+            // the pan during the gesture: each event's (e - ref) already excludes
+            // what was applied, so adding it to the current pan keeps the content
+            // glued to the pointer — measured 1:1 on the 2.6.4 host (a drag of
+            // +120 screen px lands the pan at +120).
+            panX += (event.x ?? 0) - panning.refX;
+            panY += (event.y ?? 0) - panning.refY;
+            sig.Fire();
+            return;
+        }
+        // Hover (no button pressed): highlight the card under the pointer. The
+        // card is inert, so the surface is the hit target and delivers these.
+        const hit = nodeAt((event.x ?? 0) / zoom, (event.y ?? 0) / zoom);
+        if (hit !== hovered) {
+            hovered = hit;
+            sig.Fire();
+        }
     }
 
     function onSurfaceUp(event) {
+        if (linkDragFrom) {
+            // Captured gesture: the drop lands on the card under the pointer.
+            // Drag runs from the earlier item to the later one, so the drop
+            // takes the dependency on the earlier item — the card dragged.
+            const source = linkDragFrom;
+            const target = overNode;
+            linkDragFrom = null;
+            overNode = null;
+            if (target && target !== source) void addDep(source, target);
+            sig.Fire();
+            return;
+        }
         if (!panning) return;
         const moved = Math.abs(panX - panning.tx0) + Math.abs(panY - panning.ty0);
         panning = null;
@@ -693,7 +772,7 @@ function createWorkGraph(bundle) {
                 pin: { left: panX, top: panY },
                 fit: "fill",
                 image: st.id,
-                cursor: panning ? "grabbing" : "grab",
+                cursor: (panning || linkDragFrom) ? "grabbing" : "grab",
                 onPointerDown: view.Handler(onSurfaceDown),
                 onPointerMove: view.Handler(onSurfaceMove),
                 onPointerUp: view.Handler(onSurfaceUp),
@@ -736,16 +815,54 @@ function createWorkGraph(bundle) {
 
     function nodeCard(view, node, placement) {
         const cardKey = K(`node-${node.id}`);
+        const titleKey = K(`node-title-${node.id}`);
         const pending = pendingDepsOf(node.id);
         const hasPlan = bundle.hasPlan ? bundle.hasPlan(node.id) : false;
         const running = bundle.isRunning ? bundle.isRunning(node.id) : false;
         const actionable = !isTerminalWorkStatus(node.status) && Boolean(bundle.onAction);
         const actionBlocked = pending.length > 0;
         const tone = statusTone(node.status);
+        const dragging = linkDragFrom === node.id;
+
+        // The title is the link to the item (pointer and keyboard); the rest of
+        // the card is inert — a press on it falls through to the surface, which
+        // hit-tests the card and starts the link drag onto another card (the
+        // legacy gesture). Contract 1.15 routes the press to the innermost
+        // control, so a press on the title opens the detail, the foot buttons
+        // act, and only the inert body reaches the surface; there is no
+        // click-vs-drag disambiguation on one node (the contract has neither).
+        const titleLink = ui.col(
+            {
+                key: titleKey,
+                w: "full",
+                role: "link",
+                label: node.title,
+                focusable: true,
+                // The title is a link: pointer cursor at rest, never the drag
+                // cursor — the card body's grab cursor would otherwise cover it.
+                cursor: dragging ? "grabbing" : "pointer",
+                onPress: view.Handler((event) => {
+                    if (event?.key !== undefined && event.key !== titleKey) return;
+                    bundle.onOpen(node.id);
+                }),
+            },
+            [
+                ui.col({ hoverGroup: true }, [
+                    ui.text(node.title, {
+                        size: 12,
+                        weight: "semibold",
+                        color: "text-strong",
+                        hoverGroupColor: "text-interactive",
+                        wrap: true,
+                        maxLines: 2,
+                    }),
+                ]),
+            ]
+        );
 
         const children = [
             ui.pill({ text: T(`work.status.${node.status}`), ...(tone ? { tone } : {}) }),
-            ui.text(node.title, { size: 12, weight: "semibold", color: "text-strong", wrap: true, maxLines: 2 }),
+            titleLink,
             ui.box({ grow: 1 }), // the legacy foot sits at the card bottom
         ];
 
@@ -796,40 +913,46 @@ function createWorkGraph(bundle) {
         }
         if (foot.length > 0) children.push(ui.row({ w: "full", gap: 6, align: "center" }, foot));
 
+        // The legacy node border: border-focus while hovered (its edges light
+        // up with it). While a link drags over this card the ring is the drop
+        // answer: focus when the edge would land, danger when it would close a
+        // cycle; the source card itself keeps no ring (a self-drop is a no-op,
+        // not an error).
+        let border = hovered === node.id ? "border-focus" : "border-weak";
+        if (linkDragFrom !== null && overNode === node.id && linkDragFrom !== node.id) {
+            // The contract has no `border-danger` token (SemanticToken exposes only
+            // border-strong/base/weak/focus plus status-danger/-bg/-strong), so the
+            // danger ring uses `status-danger`. An invalid token would silently fail
+            // to resolve and the ring would not render.
+            border = wouldCreateCycle(graph?.edges ?? [], node.id, linkDragFrom)
+                ? "status-danger"
+                : "border-focus";
+        }
+
+        // The card is an inert visual pinned at the layout coords: the body
+        // carries no press or hover handler, so it is not a hit target and a
+        // press on it falls through to the surface beneath (the surface
+        // hit-tests the card and runs the link). Hovering is delivered by the
+        // surface too. The visual keeps the legacy's own scale about its
+        // top-left (scale is a visual factor and does not change layout), and
+        // the hit area is the layout card rect the surface tests against.
         return ui.col(
             {
                 key: cardKey,
                 w: GRAPH_NODE_WIDTH,
                 h: GRAPH_NODE_HEIGHT,
-                pin: { left: placement.x * zoom + panX, top: placement.y * zoom + panY },
                 scale: zoom,
                 origin: { x: 0, y: 0 },
+                pin: { left: placement.x * zoom + panX, top: placement.y * zoom + panY },
                 gap: 4,
                 pad: 8,
                 radius: 6,
                 fill: "surface-1",
-                // The legacy node: border-focus while hovered (its edges light
-                // up with it), pointer cursor, content clipped to 190x100.
-                border: hovered === node.id ? "border-focus" : "border-weak",
+                border,
                 clip: true,
-                cursor: "pointer",
-                focusable: true,
                 label: node.title,
-                onHover: view.Handler((event) => {
-                    const entered = event?.entered !== false;
-                    const next = entered ? node.id : hovered === node.id ? null : hovered;
-                    if (next !== hovered) {
-                        hovered = next;
-                        sig.Fire();
-                    }
-                }),
-                onPress: view.Handler((event) => {
-                    // The action and handle buttons nest inside the card:
-                    // ignore presses that came from a nested element (its own
-                    // key), else both the action and the open fire.
-                    if (event?.key !== undefined && event.key !== cardKey) return;
-                    bundle.onOpen(node.id);
-                }),
+                cursor: dragging ? "grabbing" : "grab",
+                opacity: dragging ? 0.45 : 1,
             },
             children
         );
