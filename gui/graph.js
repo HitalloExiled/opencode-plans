@@ -10,8 +10,14 @@
 // dependency — the legacy gesture, restored on the surface's pointer
 // handlers: the card body is inert (no press or hover handler), so a press
 // on it falls through to the surface beneath, which hit-tests the card and
-// runs the link gesture (captured for the whole drag); the "+" handle keeps
-// the menu path beside it.
+// runs the link gesture (captured for the whole drag). A plain circle node
+// sits on each card's right edge as the visible grab affordance (no glyph —
+// the ring alone marks the grab point); it is inert
+// too (only `ui.surface` receives pointer events on this contract), so a
+// press on it falls through to the surface, whose hit-test — extended by the
+// handle's overhang — starts the link. While the link drags, the source's
+// right border stays tied to the pointer tip with the edge's own cubic in the
+// link ink: the dragged edge the cursor carries (the legacy is-linking stroke).
 //
 // Degradations against the legacy, both contract-driven:
 // - the edge raster is 1x (the contract exposes no device-pixel ratio), so
@@ -44,6 +50,10 @@ function statusTone(status) {
     return undefined;
 }
 
+/** The v1 "+" node on each card's right edge: an 18px circle straddling it. */
+const HANDLE_SIZE = 18;
+const HANDLE_OVERHANG = HANDLE_SIZE / 2;
+
 /* ---------- edge raster (the stats charts' pattern, graph-shaped) ---------- */
 
 function hexToRgb(hex) {
@@ -60,6 +70,9 @@ function edgePalette(dark) {
     return {
         explicit: dark ? "#aeaeae" : "#5c5c5c",
         implicit: dark ? "#f2cf76" : "#cb9f34",
+        // The dragged edge: an accent stroke that reads as "in hand" in both
+        // schemes (link ink, verified against both themes like the rest).
+        link: dark ? "#8ab4f8" : "#1a73e8",
     };
 }
 
@@ -154,14 +167,8 @@ function triangle(buf, w, h, ax, ay, bx, by, cx, cy, rgb, a) {
  * clamped to [24, 80]. The samples stay ~2px apart so the hit test (radius
  * 7, the legacy's 14px hit stroke) never gaps and the raster stays smooth.
  */
-function edgePoints(edge, placementOf) {
-    const dependency = placementOf.get(edge.blocksID);
-    const dependent = placementOf.get(edge.itemID);
-    if (!dependency || !dependent) return null;
-    const x1 = dependency.x + GRAPH_NODE_WIDTH;
-    const y1 = dependency.y + GRAPH_NODE_HEIGHT / 2;
-    const x2 = dependent.x - 16;
-    const y2 = dependent.y + GRAPH_NODE_HEIGHT / 2;
+/** The legacy cubic (bend clamped to [24, 80]) sampled ~2px apart, in world space. */
+function curvePoints(x1, y1, x2, y2) {
     const bend = Math.max(24, Math.min(80, (x2 - x1) / 2));
     const cx1 = x1 + bend;
     const cx2 = x2 - bend;
@@ -177,6 +184,18 @@ function edgePoints(edge, placementOf) {
         pts.push([b0 * x1 + b1 * cx1 + b2 * cx2 + b3 * x2, b0 * y1 + b1 * y1 + b2 * y2 + b3 * y2]);
     }
     return pts;
+}
+
+function edgePoints(edge, placementOf) {
+    const dependency = placementOf.get(edge.blocksID);
+    const dependent = placementOf.get(edge.itemID);
+    if (!dependency || !dependent) return null;
+    return curvePoints(
+        dependency.x + GRAPH_NODE_WIDTH,
+        dependency.y + GRAPH_NODE_HEIGHT / 2,
+        dependent.x - 16,
+        dependent.y + GRAPH_NODE_HEIGHT / 2
+    );
 }
 
 /**
@@ -202,7 +221,7 @@ function arrowHead(buf, w, h, pts, rgb, alpha) {
  * implicit dashed warning (the legacy tokens), the hovered node's edges thick
  * and full, the rest dimmed — the legacy's is-active/is-dim.
  */
-function rasterEdges(buf, w, h, placementOf, edges, hovered, palette) {
+function rasterEdges(buf, w, h, placementOf, edges, hovered, palette, link) {
     for (const edge of edges) {
         const pts = edgePoints(edge, placementOf);
         if (!pts) continue;
@@ -235,6 +254,28 @@ function rasterEdges(buf, w, h, placementOf, edges, hovered, palette) {
             }
         }
         arrowHead(buf, w, h, pts, rgb, alpha);
+    }
+    // The edge in hand: while a link drags, the source card's right border is
+    // tied to the pointer tip with the same cubic, in the link ink, plus a grip
+    // disc at the tip — the dragged edge the cursor carries.
+    if (link) {
+        const from = placementOf.get(link.from);
+        if (from) {
+            const pts = curvePoints(
+                from.x + GRAPH_NODE_WIDTH,
+                from.y + GRAPH_NODE_HEIGHT / 2,
+                link.x,
+                link.y
+            );
+            const rgb = hexToRgb(palette.link);
+            for (const [x, y] of pts) disc(buf, w, h, x, y, 1.25, rgb, 1);
+            for (let i = 1; i < pts.length; i++) {
+                const [x0, y0] = pts[i - 1];
+                const [x1, y1] = pts[i];
+                segment(buf, w, h, x0, y0, x1, y1, 2.5, rgb, 1, null, 0);
+            }
+            disc(buf, w, h, link.x, link.y, 3.5, rgb, 0.9);
+        }
     }
 }
 
@@ -273,20 +314,23 @@ function surfaceSlot(Images, slot, w, h) {
  * already-loaded image without a blink. Returns null when the host refuses
  * the surface, so the caller degrades to nodes without edges.
  */
-function edgePaint(Images, layout, placementOf, edges, hovered, dark) {
+function edgePaint(Images, layout, placementOf, edges, hovered, dark, link) {
     const st = surfaceSlot(Images, "work-graph", layout.width, layout.height);
     if (!st) return null;
-    // The raster only depends on the hover, the edges, the theme and the
-    // world size — never on the pan or the zoom. The signature cache keeps
-    // pan/zoom/poll renders out of the raster and out of the upload (the
-    // stats charts cache the same way); a host render budget of 250 ms is
-    // what the per-render raster would blow on the poll path.
+    // The raster only depends on the hover, the edges, the theme, the world
+    // size and the dragged edge — never on the pan or the zoom. The signature
+    // cache keeps pan/zoom/poll renders out of the raster and out of the
+    // upload (the stats charts cache the same way); a host render budget of
+    // 250 ms is what the per-render raster would blow on the poll path. The
+    // link leg changes with the pointer, so during a drag it re-rasters per
+    // move — the only state that legitimately does.
     const sig =
         `${hovered ?? "-"}|${dark ? 1 : 0}|${st.w}x${st.h}|` +
+        `${link ? `${link.from}>${Math.round(link.x)},${Math.round(link.y)}` : "-"}` +
         edges.map((edge) => `${edge.kind}${edge.itemID}>${edge.blocksID}`).join(",");
     if (st.sig === sig) return st;
     st.buf.fill(0);
-    rasterEdges(st.buf, st.w, st.h, placementOf, edges, hovered, edgePalette(dark));
+    rasterEdges(st.buf, st.w, st.h, placementOf, edges, hovered, edgePalette(dark), link);
     Images.UpdateRgba(st.id, st.buf, st.w, st.h);
     st.sig = sig;
     return st;
@@ -306,7 +350,7 @@ function edgePaint(Images, layout, placementOf, edges, hovered, dark) {
  */
 function createWorkGraph(bundle) {
     const ctx = bundle.ctx;
-    const { I18n, Toast, Dialog, Menu, Theme, Images } = ctx.services;
+    const { I18n, Toast, Dialog, Theme, Images } = ctx.services;
 
     const T = (key, args) => I18n.T(key, args);
     const localeId = () => I18n.Locale().id;
@@ -333,6 +377,7 @@ function createWorkGraph(bundle) {
     // (the drop target).
     let linkDragFrom = null;
     let overNode = null;
+    let linkCursor = null; // world-space pointer tip while the link drags
 
     const sig = ctx.CreateSignal();
 
@@ -423,13 +468,13 @@ function createWorkGraph(bundle) {
         panY = 0;
     }
 
-    /** The node whose card covers a world-space point, or null. */
+    /** The node whose card — plus its "+" handle's overhang — covers a world-space point, or null. */
     function nodeAt(worldX, worldY) {
         if (!graph) return null;
         const layout = layoutWorkGraph(graph.nodes, graph.edges);
         for (const placement of layout.placements) {
             if (
-                worldX >= placement.x && worldX <= placement.x + GRAPH_NODE_WIDTH &&
+                worldX >= placement.x && worldX <= placement.x + GRAPH_NODE_WIDTH + HANDLE_OVERHANG &&
                 worldY >= placement.y && worldY <= placement.y + GRAPH_NODE_HEIGHT
             ) {
                 return placement.id;
@@ -443,6 +488,7 @@ function createWorkGraph(bundle) {
         if (linkDragFrom) return;
         linkDragFrom = nodeID;
         overNode = null;
+        linkCursor = null;
         sig.Fire();
     }
 
@@ -452,6 +498,7 @@ function createWorkGraph(bundle) {
         if (linkDragFrom) {
             linkDragFrom = null;
             overNode = null;
+            linkCursor = null;
         }
         // The card body is inert: the press falls through to the surface, which
         // hit-tests the card and starts the link — a card press never pans. The
@@ -468,12 +515,14 @@ function createWorkGraph(bundle) {
 
     function onSurfaceMove(event) {
         if (linkDragFrom) {
-            // Captured gesture: track the drop target under the pointer.
-            const hit = nodeAt((event.x ?? 0) / zoom, (event.y ?? 0) / zoom);
-            if (hit !== overNode) {
-                overNode = hit;
-                sig.Fire();
-            }
+            // Captured gesture: track the drop target and the tip under the
+            // pointer — the dragged edge follows the tip on every move.
+            const wx = (event.x ?? 0) / zoom;
+            const wy = (event.y ?? 0) / zoom;
+            linkCursor = { x: wx, y: wy };
+            const hit = nodeAt(wx, wy);
+            if (hit !== overNode) overNode = hit;
+            sig.Fire();
             return;
         }
         if (panning) {
@@ -505,6 +554,7 @@ function createWorkGraph(bundle) {
             const target = overNode;
             linkDragFrom = null;
             overNode = null;
+            linkCursor = null;
             if (target && target !== source) void addDep(source, target);
             sig.Fire();
             return;
@@ -582,25 +632,6 @@ function createWorkGraph(bundle) {
             Toast.Error(T("work.graph.removeError"), errorMessage(cause));
         }
         sig.Fire();
-    }
-
-    /** The per-node "+" handle: the picked item ends up waiting for this one. */
-    function openAddMenu(node) {
-        const edges = graph?.edges ?? [];
-        const items = (graph?.nodes ?? [])
-            .filter((candidate) => candidate.id !== node.id)
-            .map((candidate) => ({
-                id: candidate.id,
-                title: candidate.title,
-                detail: T(`work.status.${candidate.status}`),
-                // The client pre-checks cycles with wouldCreateCycle; the
-                // server still validates the edge.
-                enabled: !wouldCreateCycle(edges, candidate.id, node.id),
-            }));
-        if (items.length === 0) return;
-        void Menu.OpenAsync({ anchorKey: K(`add-${node.id}`), items }).then((picked) => {
-            if (picked) void addDep(node.id, picked);
-        });
     }
 
     /* ---------- mermaid overview ---------- */
@@ -763,7 +794,8 @@ function createWorkGraph(bundle) {
                 count > 1 ? ui.text(T("work.graph.parallel"), { size: 10, weight: "medium", color: "text-weak" }) : null,
             ]));
 
-        const st = edgePaint(Images, layout, placementOf, graph.edges, hovered, Theme.IsDark());
+        const link = linkDragFrom && linkCursor ? { from: linkDragFrom, x: linkCursor.x, y: linkCursor.y } : null;
+        const st = edgePaint(Images, layout, placementOf, graph.edges, hovered, Theme.IsDark(), link);
         if (st) {
             viewportChildren.push(ui.surface({
                 key: K("edges"),
@@ -782,7 +814,10 @@ function createWorkGraph(bundle) {
 
         for (const node of graph.nodes) {
             const placement = placementOf.get(node.id);
-            if (placement) viewportChildren.push(nodeCard(view, node, placement));
+            if (placement) {
+                viewportChildren.push(nodeCard(view, node, placement));
+                viewportChildren.push(nodeHandle(node, placement));
+            }
         }
 
         // The legend: explicit edges (removable) and implicit ones (read-only),
@@ -886,17 +921,6 @@ function createWorkGraph(bundle) {
                     disabled: actionBlocked,
                     onPress: view.Handler(() => bundle.onAction(node.id)),
                 }));
-                // The "+" handle: pick the item that ends up waiting for this
-                // one (the legacy drag/keyboard link, as a menu).
-                foot.push(ui.iconButton({
-                    key: K(`add-${node.id}`),
-                    icon: "plus",
-                    label: T("work.graph.handle", { title: node.title }),
-                    help: T("work.graph.handle", { title: node.title }),
-                    variant: "ghost-muted",
-                    size: "small",
-                    onPress: view.Handler(() => openAddMenu(node)),
-                }));
             }
         }
         if (node.plan) {
@@ -955,6 +979,45 @@ function createWorkGraph(bundle) {
                 opacity: dragging ? 0.45 : 1,
             },
             children
+        );
+    }
+
+    /* ---------- node "+" handle (the legacy edge affordance) ---------- */
+
+    /**
+     * The handle: a small circle straddling the card's right edge, the
+     * visible grab affordance for the link drag (the ring alone — no glyph).
+     * It is inert — only
+     * `ui.surface` receives pointer events on this contract — so a press on it
+     * falls through to the surface beneath, whose hit-test (nodeAt, extended by
+     * HANDLE_OVERHANG) starts the link. The crosshair cursor marks the grab
+     * point; hovering tints the ring like the legacy `is-active` state, and the
+     * source card dims with it during a drag.
+     */
+    function nodeHandle(node, placement) {
+        const active = hovered === node.id;
+        const isSource = linkDragFrom === node.id;
+        return ui.box(
+            {
+                key: K(`handle-${node.id}`),
+                w: HANDLE_SIZE,
+                h: HANDLE_SIZE,
+                radius: HANDLE_SIZE / 2,
+                fill: "surface-2",
+                border: active ? "border-focus" : "border-strong",
+                center: true,
+                raise: true,
+                scale: zoom,
+                origin: { x: 0, y: 0 },
+                pin: {
+                    left: (placement.x + GRAPH_NODE_WIDTH - HANDLE_OVERHANG) * zoom + panX,
+                    top: (placement.y + GRAPH_NODE_HEIGHT / 2 - HANDLE_OVERHANG) * zoom + panY,
+                },
+                cursor: "crosshair",
+                label: T("work.graph.handle", { title: node.title }),
+                opacity: isSource ? 0.45 : 1,
+            },
+            null
         );
     }
 
