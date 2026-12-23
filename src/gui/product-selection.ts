@@ -14,10 +14,7 @@ const stores = new Map<Context, Persisted<SelectionValue>>();
 export function productSelection(ctx: Context): Persisted<SelectionValue> {
   let store = stores.get(ctx);
   if (!store) {
-    // Legacy GUI (dead since the Psychoscript migration): ctx.storage's types
-    // moved in 2.6.1; the cast keeps the reference code compiling until
-    // src/gui is removed.
-    store = ctx.storage.store("work:product", { schema: Selection, initial: { id: null } } as never) as unknown as Persisted<SelectionValue>;
+    store = ctx.storage.store("work:product", { schema: Selection, initial: { id: null } });
     stores.set(ctx, store);
   }
   return store;

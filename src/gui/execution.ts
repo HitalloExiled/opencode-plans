@@ -84,10 +84,7 @@ function storeFor(ctx: Context, target: ExecutionTarget): Persisted<ExecutionSta
   const key = `execution:${target.serverID}:${target.sessionID}`;
   let store = stores.get(key);
   if (!store) {
-    // Legacy GUI (dead since the Psychoscript migration): ctx.storage's types
-    // moved in 2.6.1; the cast keeps the reference code compiling until
-    // src/gui is removed.
-    store = ctx.storage.store(key, { schema: ExecutionStore, initial: EXECUTION_INITIAL } as never) as unknown as Persisted<ExecutionState>;
+    store = ctx.storage.store(key, { schema: ExecutionStore, initial: EXECUTION_INITIAL });
     stores.set(key, store);
   }
   return store;
