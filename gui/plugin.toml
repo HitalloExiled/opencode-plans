@@ -1,0 +1,36 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "plans"
+name = "Plans"
+version = "0.1.0"
+contract = "1.21"
+description = "Persisted plans and product work items: plans panel, products overlay, execution flow"
+capabilities = ["server-write"]
+
+# Store documentation (the host owns the values; this file only documents
+# what the GUI persists). Patterns:
+#
+# [[stores]]
+# name = "overlay-server"        # the overlay's selected server (global)
+# name = "view"                  # per-session panel state (Store.SessionValue)
+# name = "view:all:<server>"     # per-server overlay state
+# name = "work:tab:<server>:<productID>"  # the product's open tab
+# name = "work:product"          # the overlay's selected product
+# name = "execution:<server>:<session>"   # a session's pending/running plan
+
+[[stores]]
+name = "overlay-server"
+
+[[stores]]
+name = "view"
+
+[[stores]]
+name = "view:all:<server>"
+
+[[stores]]
+name = "work:tab:<server>:<productID>"
+
+[[stores]]
+name = "work:product"
+
+[[stores]]
+name = "execution:<server>:<session>"

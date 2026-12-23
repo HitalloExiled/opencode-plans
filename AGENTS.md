@@ -323,9 +323,12 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   product menu) and **New product** sit above a real tablist (Itens | Visão
   geral | Configurações; EN: Items | Overview | Settings). Product edit
   (name/description) and delete live in Configurações — there are no product
-  cards. **New product** opens `product-dialog.tsx` from two entries: the
-  toolbar button (`work.tsx`) and the empty-state prompt (the overlay opens
-  the dialog once when there are zero products, then lands on Configurações).
+  cards. **Product creation lives on Configurações**: the toolbar **New product**
+  button opens the overlay on the Settings tab in creation mode (name + Save);
+  there is no create dialog and no empty-state auto-prompt — both removed
+  2026-12-18 (Rafael: the modal must not appear unbidden, and the one-field
+  dialog duplicated the Settings form). With zero products the Settings tab is
+  the creation form; with a product selected it stays in edit mode.
   Work items: **New item** opens `work-item-dialog.tsx` (title + need) and the
   item may have no repository (`saveWorkItem({ productID })`), with the plan
   picker associating one. There is no Manage product: repositories are born
