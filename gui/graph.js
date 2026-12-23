@@ -804,7 +804,10 @@ function createWorkGraph(bundle) {
                 pin: { left: panX, top: panY },
                 fit: "fill",
                 image: st.id,
-                cursor: (panning || linkDragFrom) ? "grabbing" : "grab",
+                // The hand cursor belongs to the canvas pan; the link drag
+                // keeps the handle's crosshair so the grab point reads true
+                // for the whole gesture.
+                cursor: linkDragFrom ? "crosshair" : panning ? "grabbing" : "grab",
                 onPointerDown: view.Handler(onSurfaceDown),
                 onPointerMove: view.Handler(onSurfaceMove),
                 onPointerUp: view.Handler(onSurfaceUp),
@@ -875,7 +878,7 @@ function createWorkGraph(bundle) {
                 focusable: true,
                 // The title is a link: pointer cursor at rest, never the drag
                 // cursor — the card body's grab cursor would otherwise cover it.
-                cursor: dragging ? "grabbing" : "pointer",
+                cursor: dragging ? "crosshair" : "pointer",
                 onPress: view.Handler((event) => {
                     if (event?.key !== undefined && event.key !== titleKey) return;
                     bundle.onOpen(node.id);
@@ -975,7 +978,7 @@ function createWorkGraph(bundle) {
                 border,
                 clip: true,
                 label: node.title,
-                cursor: dragging ? "grabbing" : "grab",
+                cursor: dragging ? "crosshair" : "grab",
                 opacity: dragging ? 0.45 : 1,
             },
             children
