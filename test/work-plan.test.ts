@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { repoForItem } from "../src/work-plan";
-import type { Product, ProductRepo } from "../src/gui/contract";
+import { repoForItem } from "../src/server/work-plan";
+import type { Product, ProductRepo } from "../src/server/contract";
 
 const repo = (id: string, primary: boolean): ProductRepo => ({
   id,

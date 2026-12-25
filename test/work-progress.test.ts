@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { planProgressOf } from "../src/work-progress";
-import type { Plan, PlanStep } from "../src/gui/contract";
+import { planProgressOf } from "../src/server/work-progress";
+import type { Plan, PlanStep } from "../src/server/contract";
 
 const step = (id: string, status: PlanStep["status"], text = id): PlanStep => ({
   id,

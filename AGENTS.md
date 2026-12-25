@@ -10,15 +10,16 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
 - **Tools** — persisted plans under the `plans` namespace (`plans.save`,
   `plans.list`, `plans.get`, `plans.update`, `plans.delete`, `plans.doctor`).
   Defined in `plans.ts`, registered in `index.ts`.
-- **GUI** — a SolidJS side panel (`./gui-experimental`), registered in the
-  desktop app. Entry `src/gui.tsx`.
-- **Context** — `src/inject.ts` adds the layers with the right cache rule: a
+- **GUI** — a Psychoscript side panel + global overlay (`./gui-experimental`):
+  a single CJS bundle (`gui/dist/init.js`) built by **esbuild** from `src/gui/*.ts`.
+  Entry `src/gui/init.ts` → `defineWindow`; registered in the desktop app.
+- **Context** — `src/server/inject.ts` adds the layers with the right cache rule: a
   constant `Plans routing` system part on every request (except the flow
   agents), the `<plans-flow>` role and the planner's reminder as
   boundary-persisted messages (created / agent switch / compaction), and a
   `<plans-context>` block appended to the tail of the last user message, only
   after a compaction.
-- **Capture** — `src/capture.ts` finds the last Plan-agent message for
+- **Capture** — `src/server/capture.ts` finds the last Plan-agent message for
   `/save-plan`; there is no heuristic capture.
 
 Everything reads/writes a single SQLite DB **directly** via `node:sqlite`
@@ -29,39 +30,55 @@ Everything reads/writes a single SQLite DB **directly** via `node:sqlite`
 ```
 index.ts                 registers the plans.* tools, /save-plan, RPC and plan-change events
 plans.ts                 tool definitions (save/list/get/update/link/delete/doctor)
-product.ts            tool definitions for products (list/create)
-src/store.ts             SHARED data layer: node:sqlite, schema v2, migrations, SQL.
-                         Used by the tools and by the server RPC.
-src/plan-body.ts         PURE step parsing/template/reassembly helpers (server + GUI)
-src/agents.ts            the plugin's primary agents (planner, executor) + registration
-src/rpc.ts               server RPC handlers (list/read/write + notifications)
-src/capture.ts           last Plan-agent message extraction
-src/inject.ts            routing rule (system) + plans-flow role/reminder
+product.ts               tool definitions for products (list/create)
+work.ts                  tool definitions for work items (list/get/save/update)
+merge.ts                 the merge namespace (list/next/done/fail)
+src/server/              server code — consumed by Bun as TypeScript (no build)
+  store.ts               SHARED data layer: node:sqlite, schema, migrations, SQL
+  contract.ts            PlansRpc contract + Effect schemas
+  rpc.ts                 server RPC handlers (list/read/write + notifications)
+  capture.ts             last Plan-agent message extraction
+  inject.ts              routing rule (system) + plans-flow role/reminder
                          (boundary-persisted messages) + post-compaction block
-src/gui.tsx              ./gui-experimental entry → setup
-src/gui/contract.ts      PlansRpc contract + Effect schemas
-src/gui/setup.tsx        renderer: registers the Planos tab, the location-menu
-                         entries + overlay mount, the composer pill
-src/gui/view.tsx         the SolidJS UI: PlansView (panel) and PlansBody (shared)
-src/gui/launcher.tsx     location-menu entries + the overlay (window.bottom mount)
-src/gui/page.tsx         builtin-server helpers for the session-less surfaces
-src/gui/order.ts         pure ordering (project A-Z, recency inside) + project labels
-src/gui/state.ts         persisted panel state (open plan, search, filters)
-src/gui/i18n.ts          PT-BR / EN-US copy
+  flow-rules.ts          RUN_AGENT/PAUSE_AGENT + flowDeliveries (boundary)
+  agents.ts              planner/executor (behavior clones) + registration
+  plan-body.ts           PURE step parsing/template/reassembly (server side)
+  run-engine.ts · git.ts · run-scheduler.ts · run-paths.ts · merge-session.ts · …
+  work-*.ts              work list/board/graph/filter/footprint/progress/render/write
+src/gui/                 GUI TypeScript SOURCES — esbuild compiles; the loader
+                         never sees these (outside the psychoscript folder)
+  init.ts                ./gui-experimental entry → defineWindow (ESM + module.exports)
+  body.ts                the panel + overlay body (Plans screen, modal mode)
+  work.ts                the Work surface: list | board (drag & drop) | graph
+  graph.ts               dependency graph (edges + drag-link)
+  dialogs.ts             the four dialogs (product, work item, AI, plan picker)
+  execution.ts           shared Execute/Pause handle (runPlan) + composer pill
+  rpc.ts                 server RPC client (opencode.plans)
+  order.ts               pure ordering (project A-Z, recency inside) + labels
+  plan-body.ts · pill.ts · progress.ts · seeds.ts · errors.ts · work-filter/graph/map.ts
+  types.d.ts             ambient contract declarations (mirror of contract.ts)
+  tsconfig.json          typecheck:gui config (module Preserve + Bundler)
+  package.json           { "type": "commonjs" } — esbuild classifies the GUI as CJS
+gui/                     Psychoscript folder — the loader sees ONLY this
+  plugin.toml            manifest (contract 1.21, entry dist/init.js)
+  dist/init.js           BUILT CJS bundle (gitignored) — the only JS the loader loads
+  icons/plan-pause.svg   committed resource (read by disk convention)
+  locales/br.json        PT-BR copy
+  locales/en.json        EN-US copy (fallback)
 test/                    bun tests
-dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 ```
 
 ## Hard rules (do not violate)
 
-- **UI copy is PT-BR; code is English.** Localized strings go through `useT()`
-  in `src/gui/i18n.ts`.
+- **UI copy is PT-BR; code is English.** Localized strings live in
+  `gui/locales/br.json` + `gui/locales/en.json` (EN-US fallback), read through
+  `I18n.T`.
 - **Every message the plugin displays — UI copy, toasts and synthetic/session
   messages — must exist in PT-BR and EN-US, with EN-US as the fallback.** This
   covers product strings only; agent chat replies follow the user's language and
   are not duplicated per locale. Code and identifiers stay English. Never
   hardcode a displayed string in a single language; localized server messages go
-  through `src/notifications.ts`.
+  through `src/server/notifications.ts`.
 - **Never read OpenCode's `opencode.db` directly.** The GUI sources app data
   (projects, sessions) from the official `ctx.client.*` APIs only.
 - **Do not write data inside the repo.** All DB writes go to `plans.db` (see
@@ -78,7 +95,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   baked the role into each agent's `system`, and the tool list diverged at the
   same time). The role is delivered once per agent — on session creation, on
   an agent switch, or after a compaction drops it — by persisting it as a
-  synthetic message (`flowDeliveries` in `src/flow-rules.ts`, the same
+  synthetic message (`flowDeliveries` in `src/server/flow-rules.ts`, the same
   boundary mechanism the core uses for its Plan reminder), with the `context`
   hook reconciling (splice when missing + persist) as the safety net. A
   steady-state request pays zero bytes for it; a switch pays only the new
@@ -104,7 +121,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   permission, `plans.update` the call shape).
 - **The dedicated agents are the permanent flow — there is no switch and no
   `flow.json`.** Execute always switches the session to `executor`, Pause always
-  returns it to `planner` (`RUN_AGENT`/`PAUSE_AGENT` in `src/flow-rules.ts`).
+  returns it to `planner` (`RUN_AGENT`/`PAUSE_AGENT` in `src/server/flow-rules.ts`).
   `/save-plan` accepts `plan` and `planner` — the planner is not an agent
   switch: it is a session that can have `planner` selected by hand. The
   read-only contract (reminder + `<plans-flow>` message, see below) is a
@@ -115,7 +132,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   implemented+committed+pushed code — see `applyContextLayers` in `index.ts`
   and `test/context-e2e.test.ts`.
 - **`planner` is Plan and `executor` is Build, replicated by behavior.** Both
-  live in `src/agents.ts` (registered with `ctx.agent.transform`; `update`
+  live in `src/server/agents.ts` (registered with `ctx.agent.transform`; `update`
   upserts). They copy the native descriptions and carry **no `system` prompt**:
   the role travels as a persisted message (see above), and a per-agent `system`
   would break the shared head. `executor` keeps Build's rules (editing open).
@@ -157,10 +174,10 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   `session.agent.selected`; the `context` hook splices when missing and
   persists the same bytes.
 - **The extension is a persisted `<plans-flow>` message — not a system, not a
-  per-request tail block.** `src/inject.ts` still holds the shared contract
+  per-request tail block.** `src/server/inject.ts` still holds the shared contract
   (save in the same turn, one plan per request, step tracking) plus the
   per-agent role (`plannerFlow()`, `EXECUTOR_FLOW`) as `plansFlowBlock`;
-  `flowDeliveries` (`src/flow-rules.ts`) picks the bytes for each boundary
+  `flowDeliveries` (`src/server/flow-rules.ts`) picks the bytes for each boundary
   event, and `index.ts` persists them (via `ctx.session.synthetic`) and
   reconciles a missing one in the `context` hook. **The seeds are short on
   purpose**: execute names only the plan (and the work item), plan/replan
@@ -184,17 +201,17 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   RPC (`PlansRpc`) with the routed session's location; there is no GUI main
   process data layer.
 - **Panel UI state is per session and lives in window storage.** The open
-  plan, search, filters, page and steps height go through
-  `ctx.storage.store("view:<server>:<session>")` (`src/gui/state.ts`), never
-  into `plans.db`. Reopening the tab restores the same screen; the filters are
-  hidden while a plan detail is open. The list is paginated client-side (20 per
-  page); body and steps panes scroll independently and the steps height is
-  adjustable.
+  plan, search, filters, page and steps height go through the `Store` service
+  (`Store.SessionValue("view", …)` in `src/gui/body.ts`; `Store.Value(...)` for
+  the overlay's per-server state), never into `plans.db`. Reopening the tab
+  restores the same screen; the filters are hidden while a plan detail is open.
+  The list is paginated client-side (20 per page); body and steps panes scroll
+  independently and the steps height is adjustable.
 - **The stored body is a template, not verbatim plan text.** `savePlan` extracts
   the exact steps from the body's step section and replaces them with
   `<!-- plans:steps -->`. `plans.get` reassembles the list with the live
   statuses; the marker must never reach the agent or the GUI. Keep
-  parsing/stripping/reassembly in `src/plan-body.ts` (shared by server and GUI).
+  parsing/stripping/reassembly in `src/server/plan-body.ts` (shared by server and GUI).
 - **Status is not a body edit.** `plans.get` renders step ids as `(s1)`, `(s2)`
   …; marking status uses `plans.update` with `stepID` + `stepStatus`. `body`
   (and `plans.save` with `id`) replaces text/structure and re-creates steps,
@@ -225,39 +242,39 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   recency, and `projectLabel` shortens a path to its basename (disambiguating
   duplicates with the parent). The renderer paginates the ordered list and
   opens a header whenever `projectKeyOf` changes between two consecutive items;
-  the panel keeps the store order (flat). The
-  `MultiSelect` combo is shared (`opencode-shared/gui`), never copied.
-- **The global surface reuses `PlansBody`/`WorkBody`, it is not a second UI.**
-  Two `session.location.menu` items — "Products" and "Plans" — open the
-  overlay on a screen (`src/gui/launcher.tsx`); plans and products are
-  distinct entities (a plan may or may not belong to a product's work item),
-  so they stay separate entries. The overlay is `position: fixed` and mounts
-  on a `window.bottom` slot item — a single, always-mounted instance —
-  because the menu slot unmounts when the menu closes. The overlay has no routed session: it resolves the builtin server
-  with `ctx.servers`, lists `scope: "all"`, and passes `visible: () => true`.
-  `usePanel()` throws outside `Panel.render`, so it stays in the panel wrapper.
+  the panel keeps the store order (flat). The GUI has **no `opencode-shared`
+  dependency** — the Psychoscript contract has no DOM access, so the Solid kit
+  (ScrollNav, MultiSelect, shared states) does not apply; controls come from the
+  named `ui.*` imports.
+- **The global surface reuses the panel's bodies, it is not a second UI.**
+  Two `session.location.menu` slot items — "Products" and "Plans" — open the
+  overlay on a screen (`openOverlay` in `src/gui/init.ts`); plans and products
+  are distinct entities (a plan may or may not belong to a product's work item),
+  so they stay separate entries. The overlay is a `Dialog` (`Dialog.Open
+  ("overlay")`, one instance the host re-opens) rather than a slot, because the
+  menu slot unmounts when the menu closes. The overlay has no routed session: it
+  resolves the builtin server (`getOverlayServer`) and lists `scope: "all"`.
   Session-bound actions (create, move, save hint) exist only in the panel;
   Executar exists in both — the overlay targets the session the user is in now
   (`ctx.sessions.current()`) and `runPlan` moves the plan into it when it came
   from another one, falling back to the plan's own session when there is no
   current session.
-- **The entry is a `session.location.menu` item; the overlay mounts on
-  `window.bottom`.** The host mounts the location-menu slot inside the
-  project/location menu, after its location details, and only while the menu
-  is open; render the rows with `ctx.ui.MenuItem` so they match the host's.
-  The `window.bottom` slot is a single, always-mounted instance that the host
-  stacks across plugins, so the overlay survives the menu closing.
+- **The entry is a `session.location.menu` slot; the overlay is a `Dialog`.**
+  The host mounts the location-menu slot inside the project/location menu, after
+  its location details, and only while the menu is open; render the rows so they
+  match the host's menu items. The overlay is a `Dialog` (not a slot), so it
+  survives the menu closing and is re-opened on demand.
 - **There are no keyboard shortcuts or palette commands for Plans.** The
   location-menu entries are the entry point; each opens the overlay on its
   screen. Do not add a `bind` back without the user asking.
 - **The overlay stays open across screen switches.** The entries open it
-  through `overlay-state.ts`; choosing the other screen while it is open
+  through `openOverlay` (`src/gui/init.ts`); choosing the other screen while it is open
   changes the body and never closes it under the user. There is no count.
 - **Executing a plan is a user action.** The card, the detail's
   **Executar/Pausar** button (for `active` plans) and the composer pill all call
   the same `executionFor(target)` handle (`src/gui/execution.ts`): it owns the
   per-session `{ planID, pending }` store, runs `runPlan`
-  (`src/gui/execute.ts`) and switches the session agent to the plugin's
+  (`src/gui/execution.ts`) and switches the session agent to the plugin's
   `executor` before
   sending the prompt. The pill appears only while the session is idle with an
   active plan and hides while a run started by either entry point is pending or
@@ -305,8 +322,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   planning seed embeds it (truncated to 6000 chars) together with the derived
   work map (40 cards), which is never stored.
 - **The planning seed carries the item's context.** `planWorkItem`
-  (`src/gui/plan-item.ts`) prepends `planContext` (`src/gui/plan-context.ts`,
-  pure and tested): repository path, product name, overview, the work map
+  (`src/gui/seeds.ts`) prepends `planContext` (pure and tested, same file): repository path, product name, overview, the work map
   (status + blockers, from `getWorkItem`'s `map`) and the instructions to read
   the repository before planning and to declare `touches` in `plans.save`. It is
   per item, so it goes in the seed (a user message), never in the persisted
@@ -319,14 +335,18 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   back for a plan created before its item existed.
 - **Two overlay screens**: **Products | Plans** (`menu.product` /
   `menu.plans`), opened by the location-menu entries and shared through
-  `overlay-state.ts`. The overlay is scoped to one product: a selector (the
+  `openOverlay`/`closeOverlay` (`src/gui/init.ts`). The overlay is scoped to one product: a selector (the
   product menu) and **New product** sit above a real tablist (Itens | Visão
   geral | Configurações; EN: Items | Overview | Settings). Product edit
   (name/description) and delete live in Configurações — there are no product
-  cards. **New product** opens `product-dialog.tsx` from two entries: the
-  toolbar button (`work.tsx`) and the empty-state prompt (the overlay opens
-  the dialog once when there are zero products, then lands on Configurações).
-  Work items: **New item** opens `work-item-dialog.tsx` (title + need) and the
+  cards. **Product creation lives on Configurações**: the toolbar **New product**
+  button opens the overlay on the Settings tab in creation mode (name + Save);
+  there is no create dialog and no empty-state auto-prompt — both removed
+  2026-12-18 (Rafael: the modal must not appear unbidden, and the one-field
+  dialog duplicated the Settings form). With zero products the Settings tab is
+  the creation form; with a product selected it stays in edit mode.
+  Work items: **New item** opens the work-item dialog (`src/gui/dialogs.ts`;
+  title + need) and the
   item may have no repository (`saveWorkItem({ productID })`), with the plan
   picker associating one. There is no Manage product: repositories are born
   from the plan picker or the first item captured in a directory.
@@ -347,13 +367,13 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   re-enables it. Any dialog we open through `ctx.dialogs.open` must set it on
   its root (and focus its first field).
 - **Work views**: Lista | Quadro | **Grafo** (per product).
-  The graph lays dependencies left and dependents right (`src/work-graph.ts`
+  The graph lays dependencies left and dependents right (`src/server/work-graph.ts`,
   pure and tested) and every arrow is drawn left to right (A → B: B waits for
   A), with Stage labels per layer and a hover highlight. Drag from the earlier
   item's + handle to the later one to add an explicit dependency (the client
   pre-checks cycles with `wouldCreateCycle`; the server still validates),
   clicking a solid edge removes it, implicit edges are dashed and read-only.
-- **Plan picker**: planning an item without a plan opens `plan-dialog.tsx`,
+- **Plan picker**: planning an item without a plan opens the plan picker (`src/gui/dialogs.ts`),
   which lists `project.list()` and accepts an absolute path; the path is ensured
   as a product repository (`ensureProductRepo`), stored on the item
   (`setWorkItemRepo`) and used as the session location. Replanning skips it.
@@ -364,7 +384,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 
 The run layer executes a whole product, not one item. Files:
 
-- `src/store.ts` — schema v11: `runs` (with `repo`, the directory the preflight
+- `src/server/store.ts` — schema v11: `runs` (with `repo`, the directory the preflight
   resolved), `executions` (who is working in a repository), `run_items`,
   `merge_queue` (`run_id` is null on manual entries: every execution waits for a
   merge before the item closes),
@@ -435,7 +455,7 @@ them, so verify the wiring by hand after touching the flow:
 
 1. Execute a plan -> the session agent becomes **Executor**; Pause -> **Planner**.
 2. There is no switch and no `flow.json`: the mapping is permanent
-   (`RUN_AGENT`/`PAUSE_AGENT` in `src/flow-rules.ts`).
+   (`RUN_AGENT`/`PAUSE_AGENT` in `src/server/flow-rules.ts`).
 
 The agent ids themselves are covered by `test/flow-rules.test.ts` (`RUN_AGENT`,
 `PAUSE_AGENT`, `PLAN_MESSAGE_AGENTS`); only the click stays manual.
@@ -453,30 +473,31 @@ Remember: panels open from the command palette (`Ctrl+K`) or the side-region
 "+", never from the session "More options" menu, and synthetic CDP key events
 do not fire the app keymap.
 
-## GUI guideline (shared kit)
+## GUI guideline (Psychoscript contract)
 
 The visual and behavioral contract for the side panels is
 [docs/gui-guideline.md](https://github.com/HitalloExiled/opencode-tools/blob/main/docs/gui-guideline.md).
-GUI code used by more than one plugin lives in
-`opencode-shared/gui` (the parent's `shared/` submodule, linked
-into `node_modules` by `setup.sh`) — never copy it into this repo.
+This plugin's GUI has **no `opencode-shared` dependency**: the Psychoscript
+contract has no DOM access, so the Solid kit (ScrollNav, MultiSelect, shared
+states/components) does not apply — nothing is imported from `opencode-shared/gui`
+and nothing is copied in either.
 
 Non-negotiables:
 
-- only theme tokens (`--v2-*`); status via `--v2-state-*`; no raw hex.
-- controls from `ctx.ui.*`; never a text action in a raw `<button>`.
-- one scroll container per panel with the shared `ScrollNav` (infinite scroll,
-  to-top/to-bottom, Home/End/PageUp/PageDown).
-- every visible string in `src/gui/i18n.ts` (PT-BR + EN-US).
-- shared `EmptyState`, `ErrorBanner`, `LoadingRow`, `EndMarker` and
-  `StatusChip` instead of local copies.
+- only theme tokens (the contract's `Color` semantic tokens); no raw hex.
+- controls from the named `ui.*` imports (`button`, `col`, `row`, `text`,
+  `icon`, `select`, …); never a text action in a raw element.
+- scrolling via the contract's windowing (`ui.virtualList` / `onVisibleRows`),
+  not a DOM scroll container.
+- every visible string in `gui/locales/br.json` + `gui/locales/en.json`
+  (PT-BR + EN-US fallback), read through `I18n.T`.
 
 ## Build
 
 Run from the plugin directory (`plugins/plans/`):
 
 ```bash
-bun run gui:build      # vite build → dist/gui-experimental.cjs  (the only build step)
+bun run gui:build      # esbuild bundle → gui/dist/init.js  (the only build step)
 ```
 
 Install once:
@@ -485,19 +506,21 @@ Install once:
 npm install --legacy-peer-deps
 ```
 
-There is no separate "server" build — the tools (`index.ts`/`plans.ts`/
-`src/store.ts`) are consumed as TypeScript directly by the Bun runtime.
+esbuild is the only GUI compiler — there is no `tsc` emit and no vite. There is
+no separate "server" build — the tools (`index.ts`/`plans.ts`/`src/server/**`)
+are consumed as TypeScript directly by the Bun runtime.
 
 ## Typecheck
 
 ```bash
-bun run typecheck:gui   # tsc -p tsconfig.gui.json → src/** (GUI, Solid JSX)
-bun run typecheck       # tsc --noEmit → index.ts + plans.ts
+bun run typecheck       # tsc --noEmit → root *.ts + src/server/**
+bun run typecheck:gui   # tsc -p src/gui/tsconfig.json --noEmit → src/gui/**
 ```
 
 From the **parent** `opencode-tools/` root, `bun run typecheck` typechecks
-`plugins/**/*.ts` — the `.ts` files only. The `.tsx` GUI is covered by the
-plugin's own `typecheck:gui`.
+`plugins/**/*.ts` — the `.ts` files only (the GUI sources live in `src/gui/`,
+excluded from the root tsconfig). The GUI is covered by the plugin's own
+`typecheck:gui`.
 
 ## Tests
 
@@ -523,37 +546,42 @@ Uses `bun test` (Bun's built-in runner).
 
 ## Hot reload (the dev loop)
 
-The **running OpenCode service watches this plugin**. There is no process to
-kill: rebuilding triggers a reload automatically.
+The running OpenCode service watches this plugin. The GUI sources live in `src/gui/`,
+OUTSIDE the psychoscript folder (`gui/`), so editing them does NOT trigger a reload —
+only the rebuilt bundle (`gui/dist/init.js`) does. The loop:
 
 ```
-edit src/gui/**  →  bun run typecheck:gui  →  bun run gui:build  →  service reloads
+edit src/gui/*.ts  →  bun run typecheck:gui  →  bun run gui:build  →  service reloads the bundle
 ```
 
-- Confirm it worked in `~/.local/share/opencode/log/opencode.log`:
+- Confirm in `~/.local/share/opencode/log/opencode.log`:
   - `"loading plugin" ... plugins/plans` = reloaded OK.
-  - Any `level=ERROR`/`WARN` after the rebuild = something broke.
-- To verify the new code is in the deployed bundle, grep
-  `dist/gui-experimental.cjs` for a symbol/label you just added.
-- **Run the GUI build after editing `src/gui/**`.** The app loads
-  `dist/gui-experimental.cjs`, not the TypeScript source; without
-  `bun run gui:build` the panel keeps the previous bundle even though the
-  server tools reload.
+  - Any `level=ERROR`/`WARN` after the rebuild = something broke — read it.
+- To verify the new code is in the deployed bundle, grep `gui/dist/init.js`
+  for a symbol/label you just added.
+- **Run the GUI build after editing `src/gui/**`.** The app loads `gui/dist/init.js`,
+  not the TypeScript source; without `bun run gui:build` the panel keeps the
+  previous bundle even though the server tools reload.
+- The server half (`index.ts`/root `*.ts`/`src/server/**`) needs a service restart
+  to pick up changes.
 
 ## GUI context API (cheatsheet)
 
-`usePlugin()` returns `ctx`; the panel calls the server plugin's RPC through
-`session.server.client.rpc(PlansRpc)`, with
-`{ location: { directory: session.directory } }`. Useful members:
+The entry is `module.exports = defineWindow((ctx) => …)`; `ctx.services` exposes
+the host services. The panel/overlay call the server plugin's RPC through
+`src/gui/rpc.ts` (`createRpc(Server, server)` → `opencode.plans`), scoped to the
+routed session's server. Useful members:
 
-- `ctx.sessions.current()` / `ctx.sessions.list()` → reactive session data.
-- `ctx.locale.locale()` → current locale (PT-BR vs EN-US).
-- `ctx.ui.*` → app design-system components (`Button`, `IconButton`, `Icon`,
-  `Loader`, `Markdown`).
-- `ctx.toast.show`, `ctx.dialogs.confirm` for feedback/confirmation.
-- `ctx.screen.current()` for actions on the routed session.
+- `ctx.services.Sessions` → reactive session data (`current()` / list).
+- `ctx.services.I18n` → `I18n.T(key, args)` + `I18n.Changed` (locale switch).
+- `ctx.services.Store` → `Store.SessionValue` / `Store.Value` (window storage).
+- `ctx.services.Dialog` / `Layout` → dialogs and `Layout.OpenPanel`.
+- `ctx.AddCommand` / `ctx.AddPanel` / `ctx.AddComposerPill` / `ctx.AddSlot` →
+  contributions (palette, side panel, composer pill, menu/header slots).
+- named `ui.*` imports (`button`, `col`, `row`, `text`, `icon`, `select`, …)
+  for controls and layout.
 
-The GUI talks to the DB **only** through the server RPC (`PlansRpc`).
+The GUI talks to the DB **only** through the server RPC (`opencode.plans`).
 
 ## Git workflow (two-part)
 
@@ -584,7 +612,7 @@ real one.
 
 ## Quick checklist for a change
 
-1. Edit the code (keep UI strings in `src/gui/i18n.ts`; keep logic testable).
+1. Edit the code (keep UI strings in `gui/locales/*.json`; keep logic testable).
 2. `bun run typecheck:gui` (and `bun run typecheck` if you touched tools/store).
 3. `bun run gui:build` if you touched the GUI.
 4. Confirm a clean reload in the opencode log.

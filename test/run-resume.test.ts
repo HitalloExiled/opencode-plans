@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
-import { createProduct, createRun, getRun, initSchema, setRunStatus, type Db } from "../src/store";
-import { recoverRuns, resumeProjectRun } from "../src/run-engine";
+import { createProduct, createRun, getRun, initSchema, setRunStatus, type Db } from "../src/server/store";
+import { recoverRuns, resumeProjectRun } from "../src/server/run-engine";
 
 const open = (): Db => {
   const db = new DatabaseSync(":memory:") as Db;

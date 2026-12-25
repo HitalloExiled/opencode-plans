@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Plan } from "../src/gui/contract";
+import type { Plan } from "../src/server/contract";
 import { orderPlans, projectKeyOf, projectLabel } from "../src/gui/order";
 
 const plan = (id: string, projectDirectory: string, updatedAt: string): Plan => ({

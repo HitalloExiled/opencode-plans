@@ -14,7 +14,7 @@
 import { Plugin } from "@opencode/plugin";
 import type { SessionContext } from "@opencode/plugin/promise/session";
 import { Tool } from "@opencode/schema/tool";
-import { findLastPlanMessage, type SessionMessageLike } from "./src/capture.js";
+import { findLastPlanMessage, type SessionMessageLike } from "./src/server/capture.js";
 import {
   appendTailBlock,
   appendWorkItemsBlock,
@@ -26,21 +26,21 @@ import {
   renderWorkItemsContext,
   WORK_ITEMS_OPEN,
   type InjectMessage,
-} from "./src/inject.js";
+} from "./src/server/inject.js";
 import { PLANS_NAMESPACE, deleteTool, doctorTool, getTool, linkTool, listTool, saveTool, updateTool } from "./plans.js";
 import { PRODUCT_NAMESPACE, createProductTool, getProductTool, listProductTool } from "./product.js";
 import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool } from "./work.js";
 import { MERGE_NAMESPACE, mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } from "./merge.js";
-import { registerAgents } from "./src/agents.js";
-import { PLAN_MESSAGE_AGENTS, flowDeliveries, type FlowEvent } from "./src/flow-rules.js";
-import { applyPlanReminder } from "./src/plan-reminder.js";
-import { PlansRpc } from "./src/gui/contract.js";
-import { notificationLocale, tn, type NotificationLocale } from "./src/notifications.js";
-import { emitPlanChange, onPlanChange } from "./src/plan-events.js";
-import { createRpcHandlers } from "./src/rpc.js";
-import { recoverRuns } from "./src/run-engine.js";
-import { wakeManualMerge } from "./src/merge-session.js";
-import { isFreshProcess } from "./src/runtime-pid.js";
+import { registerAgents } from "./src/server/agents.js";
+import { PLAN_MESSAGE_AGENTS, flowDeliveries, type FlowEvent } from "./src/server/flow-rules.js";
+import { applyPlanReminder } from "./src/server/plan-reminder.js";
+import { PlansRpc } from "./src/server/contract.js";
+import { notificationLocale, tn, type NotificationLocale } from "./src/server/notifications.js";
+import { emitPlanChange, onPlanChange } from "./src/server/plan-events.js";
+import { createRpcHandlers } from "./src/server/rpc.js";
+import { recoverRuns } from "./src/server/run-engine.js";
+import { wakeManualMerge } from "./src/server/merge-session.js";
+import { isFreshProcess } from "./src/server/runtime-pid.js";
 import {
   getPlanByWorkItem,
   getWorkItem,
@@ -53,8 +53,8 @@ import {
   resolveProduct,
   savePlan,
   type Store,
-} from "./src/store.js";
-import { captureWorkItem } from "./src/work-capture.js";
+} from "./src/server/store.js";
+import { captureWorkItem } from "./src/server/work-capture.js";
 
 type Ctx = Plugin.Context;
 

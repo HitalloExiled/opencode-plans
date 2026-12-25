@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { pidChanged } = await import("../src/runtime-pid");
+const { pidChanged } = await import("../src/server/runtime-pid");
 
 const temp = () => mkdtempSync(join(tmpdir(), "plans-pid-"));
 

@@ -8,7 +8,7 @@ import {
   executionBusy,
   nextExecution,
   type ExecutionState,
-} from "../src/execution-state";
+} from "../src/server/execution-state";
 
 const state = (overrides: Partial<ExecutionState> = {}): ExecutionState => ({
   ...EXECUTION_INITIAL,

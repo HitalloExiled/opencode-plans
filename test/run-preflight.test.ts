@@ -15,7 +15,7 @@ const temp = () => {
 // runPaths() reads the database repo; point it at a throwaway file.
 process.env.PLANS_DB = join(temp(), "plans.db");
 
-const store = await import("../src/store");
+const store = await import("../src/server/store");
 const {
   claimNextMerge,
   createProduct,
@@ -28,8 +28,8 @@ const {
   setRunItemStatus,
   setWorkItemStatus,
 } = store;
-type Db = import("../src/store").Db;
-const { preflightRun, recoverRuns, runPaths, integrationBranch, itemBranch } = await import("../src/run-engine");
+type Db = import("../src/server/store").Db;
+const { preflightRun, recoverRuns, runPaths, integrationBranch, itemBranch } = await import("../src/server/run-engine");
 const { getRun, getRunItem, listMergeQueue } = store;
 
 const sh = (cwd: string, ...args: string[]) =>

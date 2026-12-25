@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { renderWorkItemDetail, renderWorkItemLine } from "../src/work-render";
-import type { Plan, StepRow, WorkItemRow } from "../src/store";
+import { renderWorkItemDetail, renderWorkItemLine } from "../src/server/work-render";
+import type { Plan, StepRow, WorkItemRow } from "../src/server/store";
 
 const item = (id: string, overrides: Partial<WorkItemRow> = {}): WorkItemRow => ({
   id,

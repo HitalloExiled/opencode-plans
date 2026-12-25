@@ -7,7 +7,7 @@ import {
   pendingDeps,
   wouldCreateCycle,
   type GraphNodeInput,
-} from "../src/work-graph";
+} from "../src/server/work-graph";
 
 const node = (id: string, rank = 1, createdAt = "2026-01-01T00:00:00.000Z"): GraphNodeInput => ({
   id,

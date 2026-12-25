@@ -11,11 +11,11 @@
 import { Plugin } from "@opencode/plugin";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { z } from "zod";
-import { currentSha, isAncestor } from "./src/git.js";
-import { runForMergeSession } from "./src/merge-session.js";
-import { emitPlanChange } from "./src/plan-events.js";
-import { resumeAfterMerge } from "./src/run-engine.js";
-import { itemBranch, runPaths } from "./src/run-paths.js";
+import { currentSha, isAncestor } from "./src/server/git.js";
+import { runForMergeSession } from "./src/server/merge-session.js";
+import { emitPlanChange } from "./src/server/plan-events.js";
+import { resumeAfterMerge } from "./src/server/run-engine.js";
+import { itemBranch, runPaths } from "./src/server/run-paths.js";
 import {
   claimNextManualMerge,
   claimNextMerge,
@@ -30,7 +30,7 @@ import {
   stopMergeQueue,
   type MergeEntryRow,
   type RunRow,
-} from "./src/store.js";
+} from "./src/server/store.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;
@@ -62,7 +62,7 @@ function manualRepo(ctx: Ctx): string {
 }
 
 /** Pops the next manual merge of this repository (no run, no chain). */
-function manualNext(ctx: Ctx, db: import("./src/store.js").Db): ToolResult {
+function manualNext(ctx: Ctx, db: import("./src/server/store.js").Db): ToolResult {
   const repo = manualRepo(ctx);
   const claimed = claimNextManualMerge(db, repo);
   if (!claimed.ok) return fail(claimed.error);
@@ -87,7 +87,7 @@ function manualNext(ctx: Ctx, db: import("./src/store.js").Db): ToolResult {
 /** Records the manual merge and closes the item; never resumes a chain. */
 async function manualDone(
   ctx: Ctx,
-  db: import("./src/store.js").Db,
+  db: import("./src/server/store.js").Db,
   input: { entryID: string; mergedSha?: string },
 ): Promise<ToolResult> {
   const entry = getMergeEntry(db, input.entryID);

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
-import { createProduct, initSchema, listProducts, type Db } from "../src/store";
-import { captureWorkItem } from "../src/work-capture";
+import { createProduct, initSchema, listProducts, type Db } from "../src/server/store";
+import { captureWorkItem } from "../src/server/work-capture";
 
 const open = (): Db => {
   const db = new DatabaseSync(":memory:") as Db;

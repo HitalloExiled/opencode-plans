@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { parseStoredModel, resolveSessionModel } from "../src/session-model.js";
+import { parseStoredModel, resolveSessionModel } from "../src/server/session-model.js";
 
 const MODEL_A = { id: "model-a", providerID: "provider-1" };
 const MODEL_B = { id: "model-b", providerID: "provider-2", variant: "preview" };

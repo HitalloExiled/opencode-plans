@@ -3,8 +3,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { pickRunnablePlan } from "../src/plan-select";
-import type { Plan } from "../src/gui/contract";
+import { pickRunnablePlan } from "../src/server/plan-select";
+import type { Plan } from "../src/server/contract";
 
 const plan = (overrides: Partial<Plan> = {}): Plan => ({
   id: "p1",

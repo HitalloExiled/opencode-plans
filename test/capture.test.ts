@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { findLastPlanMessage, messageText, type SessionMessageLike } from "../src/capture";
+import { findLastPlanMessage, messageText, type SessionMessageLike } from "../src/server/capture";
 
 const message = (input: Partial<SessionMessageLike>): SessionMessageLike => ({
   type: "assistant",
