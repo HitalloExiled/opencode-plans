@@ -12,7 +12,7 @@ const temp = () => {
 };
 process.env.PLANS_DB = join(temp(), "plans.db");
 
-const store = await import("../src/store");
+const store = await import("../src/server/store");
 const {
   claimNextMerge,
   createProduct,
@@ -26,8 +26,8 @@ const {
   setRunItemStatus,
   setRunMergeSession,
 } = store;
-const { addWorktree, currentSha } = await import("../src/git");
-const { runPaths } = await import("../src/run-paths");
+const { addWorktree, currentSha } = await import("../src/server/git");
+const { runPaths } = await import("../src/server/run-paths");
 const { mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } = await import("../merge");
 
 const sh = (cwd: string, ...args: string[]) =>

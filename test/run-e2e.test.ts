@@ -23,7 +23,7 @@ const temp = () => {
 process.env.PLANS_DB = join(temp(), "plans.db");
 
 const { DatabaseSync } = (await import("node:sqlite")) as any;
-const store = await import("../src/store");
+const store = await import("../src/server/store");
 const {
   addWorkItemDep,
   claimNextMerge,
@@ -44,8 +44,8 @@ const {
   stopMergeQueue,
   workItemDeps,
 } = store;
-const { cancelProjectRun, resumeAfterMerge, startProjectRun, runPaths } = await import("../src/run-engine");
-const { currentSha, git } = await import("../src/git");
+const { cancelProjectRun, resumeAfterMerge, startProjectRun, runPaths } = await import("../src/server/run-engine");
+const { currentSha, git } = await import("../src/server/git");
 
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -61,12 +61,12 @@ function repo() {
   return dir;
 }
 
-const open = (): import("../src/store").Db => {
+const open = (): import("../src/server/store").Db => {
   const db = new DatabaseSync(":memory:") as Db;
   initSchema(db);
   return db;
 };
-type Db = import("../src/store").Db;
+type Db = import("../src/server/store").Db;
 
 /** The fake agent: executor turns and merge-session drains. */
 function fakeAgent(input: {

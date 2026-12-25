@@ -15,8 +15,8 @@ import {
   PLANS_ROUTING_RULE,
   plansFlowBlock,
   type InjectMessage,
-} from "../src/inject";
-import { PLANNER_REMINDER } from "../src/plan-reminder";
+} from "../src/server/inject";
+import { PLANNER_REMINDER } from "../src/server/plan-reminder";
 
 type System = Array<{ type: "text"; text: string }>;
 

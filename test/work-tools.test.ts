@@ -12,7 +12,7 @@ const dir = mkdtempSync(join(tmpdir(), "plans-work-tools-"));
 process.env.PLANS_DB = join(dir, "plans.db");
 
 const { saveWorkTool, updateWorkTool } = await import("../work");
-const { getWorkItem, requireStore, workItemDeps } = await import("../src/store");
+const { getWorkItem, requireStore, workItemDeps } = await import("../src/server/store");
 
 const ctx = { location: { project: { id: "opencode-1", canonical: dir }, directory: dir } };
 const toolCtx = (messageID: string, agent = "planner") =>

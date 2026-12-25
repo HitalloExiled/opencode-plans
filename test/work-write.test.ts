@@ -7,8 +7,8 @@ import {
   isTerminalStatus,
   normalizeItemTitle,
   type BudgetEntry,
-} from "../src/work-write";
-import type { WorkItemRow } from "../src/store";
+} from "../src/server/work-write";
+import type { WorkItemRow } from "../src/server/store";
 
 const item = (id: string, overrides: Partial<WorkItemRow> = {}): WorkItemRow => ({
   id,

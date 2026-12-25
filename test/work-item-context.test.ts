@@ -1,27 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import { workItemContext } from "../src/gui/work-item-context";
-import type { Translate } from "../src/gui/execute";
+import { workItemContext } from "../src/gui/seeds";
 
 const KEYS: Record<string, string> = {
   "work.plan.context.title": "## Context",
-  "work.plan.context.repo": "Repository: {0}",
-  "work.plan.context.product": "Product: {0}",
+  "work.plan.context.repo": "Repository: {{repo}}",
+  "work.plan.context.product": "Product: {{name}}",
   "work.plan.context.overview": "Overview:",
-  "work.plan.context.map": "Work map ({0} cards):",
-  "work.ai.context.item": 'Item: "{0}" (id: {1})',
-  "work.ai.context.status": "Status: {0}",
-  "work.ai.context.blockedBy": "Blocked by: {0}",
+  "work.plan.context.map": "Work map ({{count}} cards):",
+  "work.ai.context.item": 'Item: "{{title}}" (id: {{id}})',
+  "work.ai.context.status": "Status: {{status}}",
+  "work.ai.context.blockedBy": "Blocked by: {{blockers}}",
   "work.ai.context.body": "Body:",
-  "work.ai.context.productID": "Product ID: {0}",
+  "work.ai.context.productID": "Product ID: {{id}}",
   "work.ai.context.read": "The context may be stale; check the repository.",
   "work.detail.noBody": "No description yet.",
   "work.map.blockedBy": "blocked by",
   "work.map.more": "+{0} more cards",
 };
 
-const t: Translate = (key, ...args) => {
+// TFunc: named-arg placeholders ({{name}}).
+const t = (key: string, args?: Record<string, unknown>): string => {
   let out = KEYS[key] ?? key;
-  args.forEach((arg, index) => (out = out.replaceAll(`{${index}}`, String(arg))));
+  if (args) {
+    for (const [name, value] of Object.entries(args)) {
+      out = out.replaceAll(`{{${name}}}`, String(value));
+    }
+  }
   return out;
 };
 

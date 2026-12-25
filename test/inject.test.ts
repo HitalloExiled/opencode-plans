@@ -18,8 +18,8 @@ import {
   renderWorkItemsContext,
   WORK_ITEMS_OPEN,
   type InjectMessage,
-} from "../src/inject";
-import type { Plan, StepRow, StepStatus, WorkItemRow } from "../src/store";
+} from "../src/server/inject";
+import type { Plan, StepRow, StepStatus, WorkItemRow } from "../src/server/store";
 import {
   PLANS_NAMESPACE,
   deleteTool,

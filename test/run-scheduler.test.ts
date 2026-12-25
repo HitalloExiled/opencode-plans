@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { scheduleRun, summarizeRun, type SchedulerItem } from "../src/run-scheduler";
+import { scheduleRun, summarizeRun, type SchedulerItem } from "../src/server/run-scheduler";
 
 const item = (id: string, status: SchedulerItem["status"], deps: string[] = []): SchedulerItem => ({
   id,

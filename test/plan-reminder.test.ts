@@ -9,7 +9,7 @@ import {
   PLANNER_REMINDER,
   planReminderPatch,
   type ReminderMessage,
-} from "../src/plan-reminder";
+} from "../src/server/plan-reminder";
 
 // Verbatim copy of `packages/core/src/plugin/plan.ts`; the test fails if the
 // replica drifts by a single byte.

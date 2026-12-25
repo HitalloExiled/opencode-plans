@@ -1,6 +1,6 @@
 {
   "name": "opencode-plans",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Plans plugin for OpenCode: persisted plans from Plan mode as typed tools (plans.*) and a Psychoscript side-panel GUI (./gui-experimental), both over a dedicated SQLite plans.db.",
@@ -12,23 +12,17 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "typecheck:gui": "tsc --noEmit -p tsconfig.gui.json",
-    "gui:build": "vite build",
-    "gui:watch": "vite --watch"
-  },
-  "dependencies": {
-    "opencode-shared": "github:HitalloExiled/opencode-shared#13225774541dc7361ceff62f84bb111c2abe352a"
+    "typecheck:gui": "tsc -p src/gui/tsconfig.json --noEmit",
+    "gui:build": "rm -rf gui/dist && esbuild src/gui/init.ts --bundle --platform=node --format=cjs --target=es2022 --outfile=gui/dist/init.js --external:@opencode/plugin --external:@opencode/ui --log-level=warning",
+    "test": "bun test test"
   },
   "devDependencies": {
     "@opencode/plugin": "2.6.1",
     "@opencode/schema": "2.6.1",
     "@types/node": "24.12.2",
     "effect": "4.1.0",
-    "sass": "1.83.4",
-    "solid-js": "1.9.18",
-    "typescript": "5.8.2",
-    "vite": "5.4.17",
-    "vite-plugin-solid": "2.11.15",
+    "esbuild": "^0.28.2",
+    "typescript": "6.0.3",
     "zod": "4.6.7"
   }
 }

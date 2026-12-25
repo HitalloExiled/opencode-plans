@@ -13,7 +13,7 @@ import {
   isInsideWorkspace,
   resolveProduct,
   type Db,
-} from "../src/store";
+} from "../src/server/store";
 
 const open = (): Db => {
   const db = new DatabaseSync(":memory:") as Db;

@@ -15,10 +15,10 @@ const temp = () => {
 process.env.PLANS_DB = join(temp(), "plans.db");
 
 const { addWorkItemDep, createProduct, createWorkItem, initSchema, setWorkItemStatus, startExecution } =
-  await import("../src/store");
-type Db = import("../src/store").Db;
-const { beginWork, endWork, executionWorktree, isRepoBusy, treeClean } = await import("../src/work-execution");
-const { currentBranch } = await import("../src/git");
+  await import("../src/server/store");
+type Db = import("../src/server/store").Db;
+const { beginWork, endWork, executionWorktree, isRepoBusy, treeClean } = await import("../src/server/work-execution");
+const { currentBranch } = await import("../src/server/git");
 
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
