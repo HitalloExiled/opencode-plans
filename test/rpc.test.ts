@@ -13,7 +13,7 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "plans-rpc-"));
 process.env.PLANS_DB = join(dir, "plans.db");
 
-const { createRpcHandlers } = await import("../src/rpc");
+const { createRpcHandlers } = await import("../src/server/rpc");
 const {
   addWorkItemDep,
   createProduct,
@@ -21,9 +21,9 @@ const {
   requireStore,
   savePlan,
   setWorkItemStatus,
-} = await import("../src/store");
-const { bodyWithoutSteps } = await import("../src/plan-body");
-const { onPlanChange } = await import("../src/plan-events");
+} = await import("../src/server/store");
+const { bodyWithoutSteps } = await import("../src/server/plan-body");
+const { onPlanChange } = await import("../src/server/plan-events");
 const { saveTool, updateTool, getTool, linkTool } = await import("../plans");
 
 type SyntheticInput = {

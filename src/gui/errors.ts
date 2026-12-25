@@ -1,23 +1,25 @@
 /**
  * Turns any thrown value into a readable message for a toast.
  *
- * `client.rpc(...)` (see `@opencode/client`'s `makeRpc`) does not throw an
- * `Error` on a failed call: it throws a plain object shaped like
- * `{ type, message, data? }` (a `RpcError`/`RpcInternalError`). A bare
- * `String(cause)` on that object stringifies to `"[object Object]"`, which is
- * what a flaky `executionBegin`/`getWorkItem`/`move` call showed in the
- * toast. Every catch that renders a toast or an inline error must go through
- * this helper instead of inlining `instanceof Error ? ... : String(...)`.
+ * `Server.RpcAsync` failures and HTTP errors surface as plain objects shaped
+ * like `{ message, type, data? }`, not `Error`s: a bare `String(cause)` on
+ * such an object stringifies to "[object Object]", which is what a flaky
+ * `executionBegin`/`getWorkItem`/`move` call showed in the toast. Every catch
+ * that renders a toast or an inline error goes through this helper instead of
+ * inlining `instanceof Error ? ... : String(...)`.
+ *
+ * ESM source bundled by esbuild into gui/dist/init.js; pure, no host deps.
  */
 
-/** An RPC failure shape: `client.rpc(...)` throws this, never an `Error`. */
-type RpcLikeError = { message: unknown; type?: unknown };
-
-const isRpcLikeError = (value: unknown): value is RpcLikeError =>
-  typeof value === "object" &&
-  value !== null &&
-  "message" in value &&
-  typeof (value as RpcLikeError).message === "string";
+/** An RPC failure shape: it has a string `message`, never an `Error`. */
+function isRpcLikeError(value: unknown): value is { message: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "message" in value &&
+    typeof (value as { message: unknown }).message === "string"
+  );
+}
 
 /**
  * Extracts a human-readable message from anything a catch block can see:
@@ -26,7 +28,7 @@ const isRpcLikeError = (value: unknown): value is RpcLikeError =>
  */
 export function errorMessage(cause: unknown): string {
   if (cause instanceof Error) return cause.message;
-  if (isRpcLikeError(cause)) return cause.message as string;
+  if (isRpcLikeError(cause)) return cause.message;
   if (typeof cause === "string") return cause;
   try {
     const json = JSON.stringify(cause);

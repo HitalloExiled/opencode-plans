@@ -17,7 +17,7 @@ import {
   isGitRepo,
   removeWorktree,
   resolveRef,
-} from "../src/git";
+} from "../src/server/git";
 
 const dirs: string[] = [];
 const temp = () => {

@@ -5,7 +5,7 @@ import {
   extractSteps,
   renderPlanBody,
   STEPS_PLACEHOLDER,
-} from "../src/plan-body";
+} from "../src/server/plan-body";
 
 const body = [
   "# Plano — X",

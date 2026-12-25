@@ -6,36 +6,30 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { surfaceTarget } from "../src/gui/execution";
-import type { Context, MountedSession, ServerRef } from "@opencode/plugin/gui";
-import type { Plan } from "../src/gui/contract";
+import { createExecution } from "../src/gui/execution";
+import type { Plan } from "../src/server/contract";
 
 const plan = { id: "plan-1", sessionID: "plan-session" } as Plan;
-const server = { id: "srv-1" } as ServerRef;
 
-function fakeSession(id: string, directory: string): MountedSession {
-  return {
-    id,
-    directory,
-    server: {
-      id: "srv-1",
-      client: {},
-      data: { session: { status: () => "idle" } },
-    },
-  } as unknown as MountedSession;
+// createExecution only reaches Sessions.Routed() for surfaceTarget; its other
+// services stay lazy, so a minimal fake is enough. The host WindowContext type
+// is ambient (not importable from a test), so the fake casts through the
+// function's own parameter type.
+function executionWith(routed: { id: string; serverId: string; directory: string } | null) {
+  const ctx = { services: { Sessions: { Routed: () => routed } } };
+  return createExecution(ctx as unknown as Parameters<typeof createExecution>[0]);
 }
 
 describe("surfaceTarget", () => {
-  test("targets the current session when there is one", () => {
-    const ctx = { sessions: { current: () => fakeSession("cur-session", "/tmp/cur") } } as unknown as Context;
-    const target = surfaceTarget(ctx, server, plan);
-    expect(target.sessionID).toBe("cur-session");
+  test("targets the routed session when there is one", () => {
+    const routed = { id: "cur-session", serverId: "srv-1", directory: "/tmp/cur" };
+    const target = executionWith(routed).surfaceTarget(plan);
+    expect(target.sessionId).toBe("cur-session");
     expect(target.directory).toBe("/tmp/cur");
   });
 
-  test("falls back to the plan's own session when there is no current session", () => {
-    const ctx = { sessions: { current: () => undefined } } as unknown as Context;
-    const target = surfaceTarget(ctx, server, plan);
-    expect(target.sessionID).toBe("plan-session");
+  test("falls back to the plan's own session when nothing is routed", () => {
+    const target = executionWith(null).surfaceTarget(plan);
+    expect(target.sessionId).toBe("plan-session");
   });
 });

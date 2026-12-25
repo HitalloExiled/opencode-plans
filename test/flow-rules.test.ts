@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { flowDeliveries, PAUSE_AGENT, PLAN_MESSAGE_AGENTS, RUN_AGENT } from "../src/flow-rules";
-import { leave, PLANNER_REMINDER } from "../src/plan-reminder";
-import { plansFlowBlock } from "../src/inject";
+import { flowDeliveries, PAUSE_AGENT, PLAN_MESSAGE_AGENTS, RUN_AGENT } from "../src/server/flow-rules";
+import { leave, PLANNER_REMINDER } from "../src/server/plan-reminder";
+import { plansFlowBlock } from "../src/server/inject";
 
 describe("flow -> agents", () => {
   test("the permanent mapping uses the plugin's own agents", () => {

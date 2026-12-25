@@ -1,0 +1,36 @@
+/**
+ * The product map: every card with its status and blockers, as compact
+ * lines. Pure so the planning seed, the `product.get` tool and the tests
+ * share one format; the labels are injected because the seed is localized by
+ * the GUI and the tool by the session locale. ESM source bundled by esbuild;
+ * the WorkMapEntry type is ambient.
+ */
+
+/** The localized labels the map lines interpolate. */
+export interface ProductMapLabels {
+  /** Prefix before the blocker list ("blocks"/"depende de"). */
+  blockedBy: string;
+  /** The "… and N more" line, with a `{0}` count placeholder. */
+  more: string;
+}
+
+export function renderProductMap(
+  items: readonly WorkMapEntry[],
+  labels: ProductMapLabels,
+  limit = 40,
+): string {
+  if (items.length === 0) return "";
+  const shown = items.slice(0, limit);
+  const lines = shown.map((item) => {
+    const deps =
+      item.blockedBy.length === 0
+        ? ""
+        : ` — ${labels.blockedBy} ${item.blockedBy
+              .map((dep) => `${dep.title} (${dep.status})`)
+              .join(", ")}`;
+    return `- [${item.status}] ${item.title}${deps}`;
+  });
+  const hidden = items.length - shown.length;
+  if (hidden > 0) lines.push(`- ${labels.more.replace("{0}", String(hidden))}`);
+  return lines.join("\n");
+}

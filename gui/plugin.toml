@@ -3,6 +3,9 @@ id = "plans"
 name = "Plans"
 version = "0.1.0"
 contract = "1.21"
+# The GUI is TypeScript (src/gui/*.ts) bundled by esbuild into gui/dist/init.js
+# (gitignored); `entry` is relative to this folder, so it points at dist/init.js.
+entry = "dist/init.js"
 description = "Persisted plans and product work items: plans panel, products overlay, execution flow"
 capabilities = ["server-write"]
 

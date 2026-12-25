@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { filterWorkGroups, type HasActivePlan } from "../src/work-filter";
-import type { Product, WorkBlocker, WorkGroup, WorkItem } from "../src/gui/contract";
+import { filterWorkGroups, type HasActivePlan } from "../src/server/work-filter";
+import type { Product, WorkBlocker, WorkGroup, WorkItem } from "../src/server/contract";
 
 const product = (id: string): Product => ({
   id,

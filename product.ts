@@ -9,7 +9,7 @@
 
 import { Plugin } from "@opencode/plugin";
 import { z } from "zod";
-import { notificationLocale, type NotificationLocale } from "./src/notifications.js";
+import { notificationLocale, type NotificationLocale } from "./src/server/notifications.js";
 import {
   createProduct,
   getProduct,
@@ -17,9 +17,9 @@ import {
   listProducts,
   listWorkItems,
   requireStore,
-} from "./src/store.js";
-import { emitPlanChange } from "./src/plan-events.js";
-import { renderProductMap } from "./src/work-map.js";
+} from "./src/server/store.js";
+import { emitPlanChange } from "./src/server/plan-events.js";
+import { renderProductMap } from "./src/server/work-map.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;

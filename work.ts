@@ -28,10 +28,10 @@ import {
   workItemChildren,
   workItemDeps,
   type WorkItemStatus,
-} from "./src/store.js";
-import { emitPlanChange } from "./src/plan-events.js";
-import { renderWorkItemDetail, renderWorkItemLine, renderWorkItemList } from "./src/work-render.js";
-import { MAX_ITEMS_PER_REQUEST, claimItems, findDuplicateItem, type BudgetEntry } from "./src/work-write.js";
+} from "./src/server/store.js";
+import { emitPlanChange } from "./src/server/plan-events.js";
+import { renderWorkItemDetail, renderWorkItemLine, renderWorkItemList } from "./src/server/work-render.js";
+import { MAX_ITEMS_PER_REQUEST, claimItems, findDuplicateItem, type BudgetEntry } from "./src/server/work-write.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;

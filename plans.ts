@@ -30,10 +30,10 @@ import {
   setStep,
   updatePlan,
   type PlanStatus,
-} from "./src/store.js";
-import { normalizeStepText } from "./src/plan-body.js";
-import { emitPlanChange } from "./src/plan-events.js";
-import { wakeManualMergeSoon } from "./src/merge-session.js";
+} from "./src/server/store.js";
+import { normalizeStepText } from "./src/server/plan-body.js";
+import { emitPlanChange } from "./src/server/plan-events.js";
+import { wakeManualMergeSoon } from "./src/server/merge-session.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;

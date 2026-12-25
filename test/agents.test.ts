@@ -6,8 +6,8 @@ import {
   PLANNER_AGENT,
   registerAgents,
   type AgentPermission,
-} from "../src/agents";
-import { PLAN_DIR } from "../src/plan-reminder";
+} from "../src/server/agents";
+import { PLAN_DIR } from "../src/server/plan-reminder";
 
 // The runtime's own definitions, read from `GET /api/agent` and the core
 // plugins (`packages/core/src/plugin/plan.ts`, `plugin/agent.ts`), byte for

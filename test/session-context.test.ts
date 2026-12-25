@@ -6,7 +6,7 @@ import {
   sessionIcon,
   sessionMetadata,
   type SessionContext,
-} from "../src/session-context";
+} from "../src/server/session-context";
 
 const contexts: SessionContext[] = [
   "work-item-create",

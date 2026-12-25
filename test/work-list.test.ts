@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sortWorkItems, workStatusRank } from "../src/work-list";
+import { sortWorkItems, workStatusRank } from "../src/server/work-list";
 
 const item = (status: string, rank: number, created_at = "2026-01-01T00:00:00.000Z") => ({
   status,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { renderProductMap, type MapLabels } from "../src/work-map";
+import { renderProductMap, type MapLabels } from "../src/server/work-map";
 
 const labels: MapLabels = { blockedBy: "blocked by", more: "+{0} more" };
 

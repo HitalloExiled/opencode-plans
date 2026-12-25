@@ -4,7 +4,7 @@ import {
   findDependencyCycle,
   overlapPaths,
   type FootprintItem,
-} from "../src/work-footprint";
+} from "../src/server/work-footprint";
 
 const item = (id: string, touches: string[], overrides: Partial<FootprintItem> = {}): FootprintItem => ({
   id,

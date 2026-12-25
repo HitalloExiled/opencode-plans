@@ -40,8 +40,9 @@ mkdir -p ~/.config/opencode/plugins
 ln -sfn "$PWD" ~/.config/opencode/plugins/plans
 ```
 
-> `--legacy-peer-deps` porque o `@opencode/plugin` declara um peer opcional de
-> vite >= 6 enquanto o build usa vite 5.
+> `--legacy-peer-deps` porque o `@opencode/plugin` declara peers opcionais do
+> renderer Solid (`solid-js`, `@opentui/*`, `@opencode/theme`) que este plugin
+> Psychoscript não instala; o flag evita a resolução desses peers.
 
 Reinicie o OpenCode (ou aguarde o hot-reload). O plugin não precisa de CLI
 externa: as tools leem/gravam o `plans.db` com o `node:sqlite` embutido no
@@ -56,7 +57,7 @@ e o `npm run gui:build`).
 
 1. **Fluxo dedicado permanente**: Execute troca a sessão para o **Executor**;
    Pausar volta ao **Planner**. Não há toggle nem `flow.json` — o mapeamento é
-   fixo (`RUN_AGENT`/`PAUSE_AGENT` em `src/flow-rules.ts`).
+   fixo (`RUN_AGENT`/`PAUSE_AGENT` em `src/server/flow-rules.ts`).
 2. **Dois agentes próprios**, **clones por comportamento** do Plan e do Build:
    mesmas descrições, **sem system**. O **Executor** edita e roda como o Build.
    O **Planner** é o Plan **sem a exceção do diretório de planos**: toda edição
@@ -299,9 +300,9 @@ por `PRAGMA user_version`. Nada de `*.db` no repositório.
 
 ```bash
 npm install --legacy-peer-deps
-bun run typecheck       # index.ts + plans.ts
-bun run typecheck:gui   # src/** (Solid JSX)
-bun run gui:build       # dist/gui-experimental.cjs
+bun run typecheck       # root *.ts + src/server/** (tsc --noEmit)
+bun run typecheck:gui   # src/gui/** (tsc -p src/gui/tsconfig.json)
+bun run gui:build       # esbuild → gui/dist/init.js
 ```
 
 Testes (a partir do `opencode-tools/`):
@@ -314,23 +315,43 @@ Smoke do store sem tocar no banco real:
 
 ```bash
 cd plugins/plans
-PLANS_DB=/tmp/plans-test.db bun -e 'import("./src/store.ts").then(async (m) => { const s = await m.requireStore(); console.log(m.renderDoctor(m.doctorInfo(s))) })'
+PLANS_DB=/tmp/plans-test.db bun -e 'import("./src/server/store.ts").then(async (m) => { const s = await m.requireStore(); console.log(m.renderDoctor(m.doctorInfo(s))) })'
 ```
 
 ## Estrutura
 
 ```
-index.ts                 registra tools + /save-plan + RPC
+index.ts                 registra tools + /save-plan + RPC + injeção de contexto
 plans.ts                 definições das tools plans.*
-src/store.ts             camada única: node:sqlite, schema, migrações, SQL
-src/rpc.ts               handlers RPC do servidor (list/read/write)
-src/capture.ts           extrai o último plano do agente Plan da sessão
-src/inject.ts            regra de routing (system) + bloco pós-compactação (tail)
-src/gui.tsx              ./gui-experimental → setup
-src/gui/contract.ts      contrato RPC + schemas
-src/gui/setup.tsx        painel, comando e menu
-src/gui/view.tsx         UI SolidJS
-src/gui/i18n.ts          PT-BR / EN-US
+product.ts               tools product.*
+work.ts                  tools work.*
+merge.ts                 namespace merge (fila de merge do run)
+src/server/              código do servidor — consumido pelo Bun (sem build)
+  store.ts               camada única: node:sqlite, schema, migrações, SQL
+  rpc.ts                 handlers RPC do servidor (list/read/write)
+  contract.ts            contrato RPC + schemas (effect / @opencode/schema)
+  capture.ts             extrai o último plano do agente Plan da sessão
+  inject.ts              regra de routing (system) + bloco pós-compactação (tail)
+  flow-rules.ts          RUN_AGENT/PAUSE_AGENT + flowDeliveries (boundary)
+  agents.ts              planner/executor (clones por comportamento)
+  run-engine.ts, git.ts, run-scheduler.ts, run-paths.ts, merge-session.ts, …
+  work-*.ts              lista/quadro/grafo/filtro/footprint/progress dos itens
+src/gui/                 fontes TS do GUI — o esbuild compila; o loader não vê
+  init.ts                entry ./gui-experimental → defineWindow (ESM + module.exports)
+  body.ts                corpo do painel + overlay (tela Planos)
+  work.ts                surface Trabalho: lista | quadro (drag & drop) | grafo
+  graph.ts               grafo de dependências (arestas + drag-link)
+  dialogs.ts             os quatro dialogs (produto, item, AI, picker de plano)
+  execution.ts           handle compartilhado Executar/Pausar (runPlan)
+  rpc.ts                 cliente RPC do servidor (opencode.plans)
+  types.d.ts             tipos ambientes do contrato (espelha contract.ts)
+  tsconfig.json          typecheck:gui (module Preserve + moduleResolution Bundler)
+  package.json           { "type": "commonjs" } — esbuild classifica o GUI como CJS
+gui/                     pasta do psychoscript — o loader só vê isto
+  plugin.toml            manifest (contract 1.21, entry = dist/init.js)
+  dist/init.js           bundle CJS construído pelo esbuild (gitignored)
+  icons/plan-pause.svg   resource commitado (lido por convenção do disco)
+  locales/br.json        copy PT-BR
+  locales/en.json        copy EN-US (fallback)
 test/                    bun tests
-dist/gui-experimental.cjs  GUI compilado (gitignored)
 ```

@@ -4,10 +4,8 @@
  *
  * Pure and framework-free, so the order the user sees is testable without the
  * GUI. The panel keeps the store order (recency); the global overlay orders by
- * project first.
+ * project first. ESM source bundled by esbuild; the Plan type is ambient.
  */
-
-import type { Plan } from "./contract";
 
 /** Section key: the project directory (or its id when the path is empty). */
 export function projectKeyOf(plan: Plan): string {
@@ -29,7 +27,7 @@ export function projectLabel(path: string, paths: readonly string[] = []): strin
  * Returns a new array; the input is untouched.
  */
 export function orderPlans(
-  plans: Plan[],
+  plans: readonly Plan[],
   label: (project: string) => string = (project) => project,
 ): Plan[] {
   return [...plans].sort((a, b) => {

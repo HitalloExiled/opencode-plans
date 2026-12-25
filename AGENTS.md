@@ -10,9 +10,10 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
 - **Tools** — persisted plans under the `plans` namespace (`plans.save`,
   `plans.list`, `plans.get`, `plans.update`, `plans.delete`, `plans.doctor`).
   Defined in `plans.ts`, registered in `index.ts`.
-- **GUI** — a SolidJS side panel (`./gui-experimental`), registered in the
-  desktop app. Entry `src/gui.tsx`.
-- **Context** — `src/inject.ts` adds the layers with the right cache rule: a
+- **GUI** — a Psychoscript side panel + global overlay (`./gui-experimental`):
+  a single CJS bundle (`gui/dist/init.js`) built by **esbuild** from `src/gui/*.ts`.
+  Entry `src/gui/init.ts` → `defineWindow`; registered in the desktop app.
+- **Context** — `src/server/inject.ts` adds the layers with the right cache rule: a
   constant `Plans routing` system part on every request (except the flow
   agents), the `<plans-flow>` role and the planner's reminder as
   boundary-persisted messages (created / agent switch / compaction), and a
@@ -29,27 +30,42 @@ Everything reads/writes a single SQLite DB **directly** via `node:sqlite`
 ```
 index.ts                 registers the plans.* tools, /save-plan, RPC and plan-change events
 plans.ts                 tool definitions (save/list/get/update/link/delete/doctor)
-product.ts            tool definitions for products (list/create)
-src/store.ts             SHARED data layer: node:sqlite, schema v2, migrations, SQL.
-                         Used by the tools and by the server RPC.
-src/plan-body.ts         PURE step parsing/template/reassembly helpers (server + GUI)
-src/agents.ts            the plugin's primary agents (planner, executor) + registration
-src/rpc.ts               server RPC handlers (list/read/write + notifications)
-src/capture.ts           last Plan-agent message extraction
-src/inject.ts            routing rule (system) + plans-flow role/reminder
+product.ts               tool definitions for products (list/create)
+work.ts                  tool definitions for work items (list/get/save/update)
+merge.ts                 the merge namespace (list/next/done/fail)
+src/server/              server code — consumed by Bun as TypeScript (no build)
+  store.ts               SHARED data layer: node:sqlite, schema, migrations, SQL
+  contract.ts            PlansRpc contract + Effect schemas
+  rpc.ts                 server RPC handlers (list/read/write + notifications)
+  capture.ts             last Plan-agent message extraction
+  inject.ts              routing rule (system) + plans-flow role/reminder
                          (boundary-persisted messages) + post-compaction block
-src/gui.tsx              ./gui-experimental entry → setup
-src/gui/contract.ts      PlansRpc contract + Effect schemas
-src/gui/setup.tsx        renderer: registers the Planos tab, the location-menu
-                         entries + overlay mount, the composer pill
-src/gui/view.tsx         the SolidJS UI: PlansView (panel) and PlansBody (shared)
-src/gui/launcher.tsx     location-menu entries + the overlay (window.bottom mount)
-src/gui/page.tsx         builtin-server helpers for the session-less surfaces
-src/gui/order.ts         pure ordering (project A-Z, recency inside) + project labels
-src/gui/state.ts         persisted panel state (open plan, search, filters)
-src/gui/i18n.ts          PT-BR / EN-US copy
+  flow-rules.ts          RUN_AGENT/PAUSE_AGENT + flowDeliveries (boundary)
+  agents.ts              planner/executor (behavior clones) + registration
+  plan-body.ts           PURE step parsing/template/reassembly (server side)
+  run-engine.ts · git.ts · run-scheduler.ts · run-paths.ts · merge-session.ts · …
+  work-*.ts              work list/board/graph/filter/footprint/progress/render/write
+src/gui/                 GUI TypeScript SOURCES — esbuild compiles; the loader
+                         never sees these (outside the psychoscript folder)
+  init.ts                ./gui-experimental entry → defineWindow (ESM + module.exports)
+  body.ts                the panel + overlay body (Plans screen, modal mode)
+  work.ts                the Work surface: list | board (drag & drop) | graph
+  graph.ts               dependency graph (edges + drag-link)
+  dialogs.ts             the four dialogs (product, work item, AI, plan picker)
+  execution.ts           shared Execute/Pause handle (runPlan) + composer pill
+  rpc.ts                 server RPC client (opencode.plans)
+  order.ts               pure ordering (project A-Z, recency inside) + labels
+  plan-body.ts · pill.ts · progress.ts · seeds.ts · errors.ts · work-filter/graph/map.ts
+  types.d.ts             ambient contract declarations (mirror of contract.ts)
+  tsconfig.json          typecheck:gui config (module Preserve + Bundler)
+  package.json           { "type": "commonjs" } — esbuild classifies the GUI as CJS
+gui/                     Psychoscript folder — the loader sees ONLY this
+  plugin.toml            manifest (contract 1.21, entry dist/init.js)
+  dist/init.js           BUILT CJS bundle (gitignored) — the only JS the loader loads
+  icons/plan-pause.svg   committed resource (read by disk convention)
+  locales/br.json        PT-BR copy
+  locales/en.json        EN-US copy (fallback)
 test/                    bun tests
-dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
 ```
 
 ## Hard rules (do not violate)
@@ -157,7 +173,7 @@ dist/gui-experimental.cjs  BUILT GUI artifact (gitignored)
   `session.agent.selected`; the `context` hook splices when missing and
   persists the same bytes.
 - **The extension is a persisted `<plans-flow>` message — not a system, not a
-  per-request tail block.** `src/inject.ts` still holds the shared contract
+  per-request tail block.** `src/server/inject.ts` still holds the shared contract
   (save in the same turn, one plan per request, step tracking) plus the
   per-agent role (`plannerFlow()`, `EXECUTOR_FLOW`) as `plansFlowBlock`;
   `flowDeliveries` (`src/flow-rules.ts`) picks the bytes for each boundary
@@ -479,7 +495,7 @@ Non-negotiables:
 Run from the plugin directory (`plugins/plans/`):
 
 ```bash
-bun run gui:build      # vite build → dist/gui-experimental.cjs  (the only build step)
+bun run gui:build      # esbuild bundle → gui/dist/init.js  (the only build step)
 ```
 
 Install once:
@@ -488,19 +504,21 @@ Install once:
 npm install --legacy-peer-deps
 ```
 
-There is no separate "server" build — the tools (`index.ts`/`plans.ts`/
-`src/store.ts`) are consumed as TypeScript directly by the Bun runtime.
+esbuild is the only GUI compiler — there is no `tsc` emit and no vite. There is
+no separate "server" build — the tools (`index.ts`/`plans.ts`/`src/server/**`)
+are consumed as TypeScript directly by the Bun runtime.
 
 ## Typecheck
 
 ```bash
-bun run typecheck:gui   # tsc -p tsconfig.gui.json → src/** (GUI, Solid JSX)
-bun run typecheck       # tsc --noEmit → index.ts + plans.ts
+bun run typecheck       # tsc --noEmit → root *.ts + src/server/**
+bun run typecheck:gui   # tsc -p src/gui/tsconfig.json --noEmit → src/gui/**
 ```
 
 From the **parent** `opencode-tools/` root, `bun run typecheck` typechecks
-`plugins/**/*.ts` — the `.ts` files only. The `.tsx` GUI is covered by the
-plugin's own `typecheck:gui`.
+`plugins/**/*.ts` — the `.ts` files only (the GUI sources live in `src/gui/`,
+excluded from the root tsconfig). The GUI is covered by the plugin's own
+`typecheck:gui`.
 
 ## Tests
 
@@ -526,22 +544,24 @@ Uses `bun test` (Bun's built-in runner).
 
 ## Hot reload (the dev loop)
 
-The **running OpenCode service watches this plugin**. There is no process to
-kill: rebuilding triggers a reload automatically.
+The running OpenCode service watches this plugin. The GUI sources live in `src/gui/`,
+OUTSIDE the psychoscript folder (`gui/`), so editing them does NOT trigger a reload —
+only the rebuilt bundle (`gui/dist/init.js`) does. The loop:
 
 ```
-edit src/gui/**  →  bun run typecheck:gui  →  bun run gui:build  →  service reloads
+edit src/gui/*.ts  →  bun run typecheck:gui  →  bun run gui:build  →  service reloads the bundle
 ```
 
-- Confirm it worked in `~/.local/share/opencode/log/opencode.log`:
+- Confirm in `~/.local/share/opencode/log/opencode.log`:
   - `"loading plugin" ... plugins/plans` = reloaded OK.
-  - Any `level=ERROR`/`WARN` after the rebuild = something broke.
-- To verify the new code is in the deployed bundle, grep
-  `dist/gui-experimental.cjs` for a symbol/label you just added.
-- **Run the GUI build after editing `src/gui/**`.** The app loads
-  `dist/gui-experimental.cjs`, not the TypeScript source; without
-  `bun run gui:build` the panel keeps the previous bundle even though the
-  server tools reload.
+  - Any `level=ERROR`/`WARN` after the rebuild = something broke — read it.
+- To verify the new code is in the deployed bundle, grep `gui/dist/init.js`
+  for a symbol/label you just added.
+- **Run the GUI build after editing `src/gui/**`.** The app loads `gui/dist/init.js`,
+  not the TypeScript source; without `bun run gui:build` the panel keeps the
+  previous bundle even though the server tools reload.
+- The server half (`index.ts`/root `*.ts`/`src/server/**`) needs a service restart
+  to pick up changes.
 
 ## GUI context API (cheatsheet)
 
