@@ -19,7 +19,7 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
   boundary-persisted messages (created / agent switch / compaction), and a
   `<plans-context>` block appended to the tail of the last user message, only
   after a compaction.
-- **Capture** — `src/capture.ts` finds the last Plan-agent message for
+- **Capture** — `src/server/capture.ts` finds the last Plan-agent message for
   `/save-plan`; there is no heuristic capture.
 
 Everything reads/writes a single SQLite DB **directly** via `node:sqlite`
@@ -70,14 +70,15 @@ test/                    bun tests
 
 ## Hard rules (do not violate)
 
-- **UI copy is PT-BR; code is English.** Localized strings go through `useT()`
-  in `src/gui/i18n.ts`.
+- **UI copy is PT-BR; code is English.** Localized strings live in
+  `gui/locales/br.json` + `gui/locales/en.json` (EN-US fallback), read through
+  `I18n.T`.
 - **Every message the plugin displays — UI copy, toasts and synthetic/session
   messages — must exist in PT-BR and EN-US, with EN-US as the fallback.** This
   covers product strings only; agent chat replies follow the user's language and
   are not duplicated per locale. Code and identifiers stay English. Never
   hardcode a displayed string in a single language; localized server messages go
-  through `src/notifications.ts`.
+  through `src/server/notifications.ts`.
 - **Never read OpenCode's `opencode.db` directly.** The GUI sources app data
   (projects, sessions) from the official `ctx.client.*` APIs only.
 - **Do not write data inside the repo.** All DB writes go to `plans.db` (see
@@ -94,7 +95,7 @@ test/                    bun tests
   baked the role into each agent's `system`, and the tool list diverged at the
   same time). The role is delivered once per agent — on session creation, on
   an agent switch, or after a compaction drops it — by persisting it as a
-  synthetic message (`flowDeliveries` in `src/flow-rules.ts`, the same
+  synthetic message (`flowDeliveries` in `src/server/flow-rules.ts`, the same
   boundary mechanism the core uses for its Plan reminder), with the `context`
   hook reconciling (splice when missing + persist) as the safety net. A
   steady-state request pays zero bytes for it; a switch pays only the new
@@ -120,7 +121,7 @@ test/                    bun tests
   permission, `plans.update` the call shape).
 - **The dedicated agents are the permanent flow — there is no switch and no
   `flow.json`.** Execute always switches the session to `executor`, Pause always
-  returns it to `planner` (`RUN_AGENT`/`PAUSE_AGENT` in `src/flow-rules.ts`).
+  returns it to `planner` (`RUN_AGENT`/`PAUSE_AGENT` in `src/server/flow-rules.ts`).
   `/save-plan` accepts `plan` and `planner` — the planner is not an agent
   switch: it is a session that can have `planner` selected by hand. The
   read-only contract (reminder + `<plans-flow>` message, see below) is a
@@ -131,7 +132,7 @@ test/                    bun tests
   implemented+committed+pushed code — see `applyContextLayers` in `index.ts`
   and `test/context-e2e.test.ts`.
 - **`planner` is Plan and `executor` is Build, replicated by behavior.** Both
-  live in `src/agents.ts` (registered with `ctx.agent.transform`; `update`
+  live in `src/server/agents.ts` (registered with `ctx.agent.transform`; `update`
   upserts). They copy the native descriptions and carry **no `system` prompt**:
   the role travels as a persisted message (see above), and a per-agent `system`
   would break the shared head. `executor` keeps Build's rules (editing open).
@@ -176,7 +177,7 @@ test/                    bun tests
   per-request tail block.** `src/server/inject.ts` still holds the shared contract
   (save in the same turn, one plan per request, step tracking) plus the
   per-agent role (`plannerFlow()`, `EXECUTOR_FLOW`) as `plansFlowBlock`;
-  `flowDeliveries` (`src/flow-rules.ts`) picks the bytes for each boundary
+  `flowDeliveries` (`src/server/flow-rules.ts`) picks the bytes for each boundary
   event, and `index.ts` persists them (via `ctx.session.synthetic`) and
   reconciles a missing one in the `context` hook. **The seeds are short on
   purpose**: execute names only the plan (and the work item), plan/replan
@@ -200,17 +201,17 @@ test/                    bun tests
   RPC (`PlansRpc`) with the routed session's location; there is no GUI main
   process data layer.
 - **Panel UI state is per session and lives in window storage.** The open
-  plan, search, filters, page and steps height go through
-  `ctx.storage.store("view:<server>:<session>")` (`src/gui/state.ts`), never
-  into `plans.db`. Reopening the tab restores the same screen; the filters are
-  hidden while a plan detail is open. The list is paginated client-side (20 per
-  page); body and steps panes scroll independently and the steps height is
-  adjustable.
+  plan, search, filters, page and steps height go through the `Store` service
+  (`Store.SessionValue("view", …)` in `src/gui/body.ts`; `Store.Value(...)` for
+  the overlay's per-server state), never into `plans.db`. Reopening the tab
+  restores the same screen; the filters are hidden while a plan detail is open.
+  The list is paginated client-side (20 per page); body and steps panes scroll
+  independently and the steps height is adjustable.
 - **The stored body is a template, not verbatim plan text.** `savePlan` extracts
   the exact steps from the body's step section and replaces them with
   `<!-- plans:steps -->`. `plans.get` reassembles the list with the live
   statuses; the marker must never reach the agent or the GUI. Keep
-  parsing/stripping/reassembly in `src/plan-body.ts` (shared by server and GUI).
+  parsing/stripping/reassembly in `src/server/plan-body.ts` (shared by server and GUI).
 - **Status is not a body edit.** `plans.get` renders step ids as `(s1)`, `(s2)`
   …; marking status uses `plans.update` with `stepID` + `stepStatus`. `body`
   (and `plans.save` with `id`) replaces text/structure and re-creates steps,
@@ -241,39 +242,39 @@ test/                    bun tests
   recency, and `projectLabel` shortens a path to its basename (disambiguating
   duplicates with the parent). The renderer paginates the ordered list and
   opens a header whenever `projectKeyOf` changes between two consecutive items;
-  the panel keeps the store order (flat). The
-  `MultiSelect` combo is shared (`opencode-shared/gui`), never copied.
-- **The global surface reuses `PlansBody`/`WorkBody`, it is not a second UI.**
-  Two `session.location.menu` items — "Products" and "Plans" — open the
-  overlay on a screen (`src/gui/launcher.tsx`); plans and products are
-  distinct entities (a plan may or may not belong to a product's work item),
-  so they stay separate entries. The overlay is `position: fixed` and mounts
-  on a `window.bottom` slot item — a single, always-mounted instance —
-  because the menu slot unmounts when the menu closes. The overlay has no routed session: it resolves the builtin server
-  with `ctx.servers`, lists `scope: "all"`, and passes `visible: () => true`.
-  `usePanel()` throws outside `Panel.render`, so it stays in the panel wrapper.
+  the panel keeps the store order (flat). The GUI has **no `opencode-shared`
+  dependency** — the Psychoscript contract has no DOM access, so the Solid kit
+  (ScrollNav, MultiSelect, shared states) does not apply; controls come from the
+  named `ui.*` imports.
+- **The global surface reuses the panel's bodies, it is not a second UI.**
+  Two `session.location.menu` slot items — "Products" and "Plans" — open the
+  overlay on a screen (`openOverlay` in `src/gui/init.ts`); plans and products
+  are distinct entities (a plan may or may not belong to a product's work item),
+  so they stay separate entries. The overlay is a `Dialog` (`Dialog.Open
+  ("overlay")`, one instance the host re-opens) rather than a slot, because the
+  menu slot unmounts when the menu closes. The overlay has no routed session: it
+  resolves the builtin server (`getOverlayServer`) and lists `scope: "all"`.
   Session-bound actions (create, move, save hint) exist only in the panel;
   Executar exists in both — the overlay targets the session the user is in now
   (`ctx.sessions.current()`) and `runPlan` moves the plan into it when it came
   from another one, falling back to the plan's own session when there is no
   current session.
-- **The entry is a `session.location.menu` item; the overlay mounts on
-  `window.bottom`.** The host mounts the location-menu slot inside the
-  project/location menu, after its location details, and only while the menu
-  is open; render the rows with `ctx.ui.MenuItem` so they match the host's.
-  The `window.bottom` slot is a single, always-mounted instance that the host
-  stacks across plugins, so the overlay survives the menu closing.
+- **The entry is a `session.location.menu` slot; the overlay is a `Dialog`.**
+  The host mounts the location-menu slot inside the project/location menu, after
+  its location details, and only while the menu is open; render the rows so they
+  match the host's menu items. The overlay is a `Dialog` (not a slot), so it
+  survives the menu closing and is re-opened on demand.
 - **There are no keyboard shortcuts or palette commands for Plans.** The
   location-menu entries are the entry point; each opens the overlay on its
   screen. Do not add a `bind` back without the user asking.
 - **The overlay stays open across screen switches.** The entries open it
-  through `overlay-state.ts`; choosing the other screen while it is open
+  through `openOverlay` (`src/gui/init.ts`); choosing the other screen while it is open
   changes the body and never closes it under the user. There is no count.
 - **Executing a plan is a user action.** The card, the detail's
   **Executar/Pausar** button (for `active` plans) and the composer pill all call
   the same `executionFor(target)` handle (`src/gui/execution.ts`): it owns the
   per-session `{ planID, pending }` store, runs `runPlan`
-  (`src/gui/execute.ts`) and switches the session agent to the plugin's
+  (`src/gui/execution.ts`) and switches the session agent to the plugin's
   `executor` before
   sending the prompt. The pill appears only while the session is idle with an
   active plan and hides while a run started by either entry point is pending or
@@ -321,8 +322,7 @@ test/                    bun tests
   planning seed embeds it (truncated to 6000 chars) together with the derived
   work map (40 cards), which is never stored.
 - **The planning seed carries the item's context.** `planWorkItem`
-  (`src/gui/plan-item.ts`) prepends `planContext` (`src/gui/plan-context.ts`,
-  pure and tested): repository path, product name, overview, the work map
+  (`src/gui/seeds.ts`) prepends `planContext` (pure and tested, same file): repository path, product name, overview, the work map
   (status + blockers, from `getWorkItem`'s `map`) and the instructions to read
   the repository before planning and to declare `touches` in `plans.save`. It is
   per item, so it goes in the seed (a user message), never in the persisted
@@ -335,7 +335,7 @@ test/                    bun tests
   back for a plan created before its item existed.
 - **Two overlay screens**: **Products | Plans** (`menu.product` /
   `menu.plans`), opened by the location-menu entries and shared through
-  `overlay-state.ts`. The overlay is scoped to one product: a selector (the
+  `openOverlay`/`closeOverlay` (`src/gui/init.ts`). The overlay is scoped to one product: a selector (the
   product menu) and **New product** sit above a real tablist (Itens | Visão
   geral | Configurações; EN: Items | Overview | Settings). Product edit
   (name/description) and delete live in Configurações — there are no product
@@ -345,7 +345,8 @@ test/                    bun tests
   2026-12-18 (Rafael: the modal must not appear unbidden, and the one-field
   dialog duplicated the Settings form). With zero products the Settings tab is
   the creation form; with a product selected it stays in edit mode.
-  Work items: **New item** opens `work-item-dialog.tsx` (title + need) and the
+  Work items: **New item** opens the work-item dialog (`src/gui/dialogs.ts`;
+  title + need) and the
   item may have no repository (`saveWorkItem({ productID })`), with the plan
   picker associating one. There is no Manage product: repositories are born
   from the plan picker or the first item captured in a directory.
@@ -366,13 +367,13 @@ test/                    bun tests
   re-enables it. Any dialog we open through `ctx.dialogs.open` must set it on
   its root (and focus its first field).
 - **Work views**: Lista | Quadro | **Grafo** (per product).
-  The graph lays dependencies left and dependents right (`src/work-graph.ts`
+  The graph lays dependencies left and dependents right (`src/server/work-graph.ts`,
   pure and tested) and every arrow is drawn left to right (A → B: B waits for
   A), with Stage labels per layer and a hover highlight. Drag from the earlier
   item's + handle to the later one to add an explicit dependency (the client
   pre-checks cycles with `wouldCreateCycle`; the server still validates),
   clicking a solid edge removes it, implicit edges are dashed and read-only.
-- **Plan picker**: planning an item without a plan opens `plan-dialog.tsx`,
+- **Plan picker**: planning an item without a plan opens the plan picker (`src/gui/dialogs.ts`),
   which lists `project.list()` and accepts an absolute path; the path is ensured
   as a product repository (`ensureProductRepo`), stored on the item
   (`setWorkItemRepo`) and used as the session location. Replanning skips it.
@@ -383,7 +384,7 @@ test/                    bun tests
 
 The run layer executes a whole product, not one item. Files:
 
-- `src/store.ts` — schema v11: `runs` (with `repo`, the directory the preflight
+- `src/server/store.ts` — schema v11: `runs` (with `repo`, the directory the preflight
   resolved), `executions` (who is working in a repository), `run_items`,
   `merge_queue` (`run_id` is null on manual entries: every execution waits for a
   merge before the item closes),
@@ -454,7 +455,7 @@ them, so verify the wiring by hand after touching the flow:
 
 1. Execute a plan -> the session agent becomes **Executor**; Pause -> **Planner**.
 2. There is no switch and no `flow.json`: the mapping is permanent
-   (`RUN_AGENT`/`PAUSE_AGENT` in `src/flow-rules.ts`).
+   (`RUN_AGENT`/`PAUSE_AGENT` in `src/server/flow-rules.ts`).
 
 The agent ids themselves are covered by `test/flow-rules.test.ts` (`RUN_AGENT`,
 `PAUSE_AGENT`, `PLAN_MESSAGE_AGENTS`); only the click stays manual.
@@ -472,23 +473,24 @@ Remember: panels open from the command palette (`Ctrl+K`) or the side-region
 "+", never from the session "More options" menu, and synthetic CDP key events
 do not fire the app keymap.
 
-## GUI guideline (shared kit)
+## GUI guideline (Psychoscript contract)
 
 The visual and behavioral contract for the side panels is
 [docs/gui-guideline.md](https://github.com/HitalloExiled/opencode-tools/blob/main/docs/gui-guideline.md).
-GUI code used by more than one plugin lives in
-`opencode-shared/gui` (the parent's `shared/` submodule, linked
-into `node_modules` by `setup.sh`) — never copy it into this repo.
+This plugin's GUI has **no `opencode-shared` dependency**: the Psychoscript
+contract has no DOM access, so the Solid kit (ScrollNav, MultiSelect, shared
+states/components) does not apply — nothing is imported from `opencode-shared/gui`
+and nothing is copied in either.
 
 Non-negotiables:
 
-- only theme tokens (`--v2-*`); status via `--v2-state-*`; no raw hex.
-- controls from `ctx.ui.*`; never a text action in a raw `<button>`.
-- one scroll container per panel with the shared `ScrollNav` (infinite scroll,
-  to-top/to-bottom, Home/End/PageUp/PageDown).
-- every visible string in `src/gui/i18n.ts` (PT-BR + EN-US).
-- shared `EmptyState`, `ErrorBanner`, `LoadingRow`, `EndMarker` and
-  `StatusChip` instead of local copies.
+- only theme tokens (the contract's `Color` semantic tokens); no raw hex.
+- controls from the named `ui.*` imports (`button`, `col`, `row`, `text`,
+  `icon`, `select`, …); never a text action in a raw element.
+- scrolling via the contract's windowing (`ui.virtualList` / `onVisibleRows`),
+  not a DOM scroll container.
+- every visible string in `gui/locales/br.json` + `gui/locales/en.json`
+  (PT-BR + EN-US fallback), read through `I18n.T`.
 
 ## Build
 
@@ -565,18 +567,21 @@ edit src/gui/*.ts  →  bun run typecheck:gui  →  bun run gui:build  →  serv
 
 ## GUI context API (cheatsheet)
 
-`usePlugin()` returns `ctx`; the panel calls the server plugin's RPC through
-`session.server.client.rpc(PlansRpc)`, with
-`{ location: { directory: session.directory } }`. Useful members:
+The entry is `module.exports = defineWindow((ctx) => …)`; `ctx.services` exposes
+the host services. The panel/overlay call the server plugin's RPC through
+`src/gui/rpc.ts` (`createRpc(Server, server)` → `opencode.plans`), scoped to the
+routed session's server. Useful members:
 
-- `ctx.sessions.current()` / `ctx.sessions.list()` → reactive session data.
-- `ctx.locale.locale()` → current locale (PT-BR vs EN-US).
-- `ctx.ui.*` → app design-system components (`Button`, `IconButton`, `Icon`,
-  `Loader`, `Markdown`).
-- `ctx.toast.show`, `ctx.dialogs.confirm` for feedback/confirmation.
-- `ctx.screen.current()` for actions on the routed session.
+- `ctx.services.Sessions` → reactive session data (`current()` / list).
+- `ctx.services.I18n` → `I18n.T(key, args)` + `I18n.Changed` (locale switch).
+- `ctx.services.Store` → `Store.SessionValue` / `Store.Value` (window storage).
+- `ctx.services.Dialog` / `Layout` → dialogs and `Layout.OpenPanel`.
+- `ctx.AddCommand` / `ctx.AddPanel` / `ctx.AddComposerPill` / `ctx.AddSlot` →
+  contributions (palette, side panel, composer pill, menu/header slots).
+- named `ui.*` imports (`button`, `col`, `row`, `text`, `icon`, `select`, …)
+  for controls and layout.
 
-The GUI talks to the DB **only** through the server RPC (`PlansRpc`).
+The GUI talks to the DB **only** through the server RPC (`opencode.plans`).
 
 ## Git workflow (two-part)
 
@@ -607,7 +612,7 @@ real one.
 
 ## Quick checklist for a change
 
-1. Edit the code (keep UI strings in `src/gui/i18n.ts`; keep logic testable).
+1. Edit the code (keep UI strings in `gui/locales/*.json`; keep logic testable).
 2. `bun run typecheck:gui` (and `bun run typecheck` if you touched tools/store).
 3. `bun run gui:build` if you touched the GUI.
 4. Confirm a clean reload in the opencode log.
