@@ -1,6 +1,6 @@
 {
   "name": "opencode-plans",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Plans plugin for OpenCode: persisted plans from Plan mode as typed tools (plans.*) and a Psychoscript side-panel GUI (./gui-experimental), both over a dedicated SQLite plans.db.",
