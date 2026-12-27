@@ -26,7 +26,7 @@ export const PLANS_ROUTING_RULE = [
   "- In Plan mode, every requirement the user states belongs in the plan under construction: add steps or amend it.",
   "- Never write a markdown copy as a substitute: plans.db is the only plan record.",
   "- The plans.save result already lists the step ids; do not call plans.get just to confirm.",
-  '- Track progress with plans.update (stepID + stepStatus: "doing" then "done"); never rewrite the body to change status.',
+  '- Updating a plan: new → plans.save; revise text → plans.save + id (progress kept); progress → plans.update (stepID/stepText + stepStatus); never delete+recreate to edit.',
   "- Work items are the user's needs (title + body); the plan is the how. Never put steps in an item.",
   "- Read the backlog with work.list/work.get and record needs with work.save (max 3 per request, deduped); work.update changes status, order, parent and deps.",
   "- Plan mode's restriction is on file edits; product.*, work.*, plans.* stay allowed.",
@@ -56,7 +56,7 @@ const PLANS_FLOW_COMMON = [
   "- Saving is expected, not optional: when you present a final plan with no blocking question, call plans.save in the same turn. Never wait for the user to ask.",
   "- Save at most one plan per request: if this request already saved one, update it with plans.update instead of saving another.",
   "- The plans.save result already lists the step ids; do not call plans.get just to confirm.",
-  '- Track progress with plans.update (stepID + stepStatus: "doing" then "done"); never rewrite the body to change status.',
+  '- Updating a plan: new → plans.save; revise text → plans.save + id (progress kept); progress → plans.update (stepID/stepText + stepStatus); never delete+recreate to edit.',
 ];
 
 /**

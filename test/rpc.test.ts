@@ -400,34 +400,22 @@ describe("plans.update tool guards", () => {
     expect(detail.content).toContain("- [ ] (s2) Two");
   });
 
-  test("rejects body combined with a step status", async () => {
+  test("marks a step by stepText", async () => {
     const plan = await makePlan();
-    const result = await run({
-      id: plan.id,
-      body: "# Plan\n\n- [x] One\n- [ ] Two\n",
-      stepStatus: "done",
-    });
-    expect(result.content).toContain("❌");
-    expect(result.content).toContain("não combine body");
-  });
-
-  test("rejects a body that only toggles checkboxes", async () => {
-    const plan = await makePlan();
-    const result = await run({
-      id: plan.id,
-      body: "# Plan\n\n- [x] One\n- [ ] Two\n",
-    });
-    expect(result.content).toContain("❌");
-    expect(result.content).toContain("só troca os checkboxes");
-  });
-
-  test("allows a body that changes the step text", async () => {
-    const plan = await makePlan();
-    const result = await run({
-      id: plan.id,
-      body: "# Plan\n\n- [x] Uno\n- [ ] Two\n",
-    });
+    const result = await run({ id: plan.id, stepText: "Two", stepStatus: "done" });
     expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("Plano atualizado");
+
+    const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
+    expect(detail.content).toContain("- [x] (s2) Two");
+  });
+
+  test("update does not edit text; revising goes through plans.save", async () => {
+    const plan = await makePlan();
+    // body is no longer a parameter: an update carrying only a body is rejected.
+    const result = await run({ id: plan.id, body: "# Plan\n\n- [x] Uno\n- [ ] Two\n" });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("informe stepID/position/stepText");
   });
 });
 

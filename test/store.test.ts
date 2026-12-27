@@ -17,6 +17,7 @@ import {
   createRunItem,
   deletePlan,
   deriveStatus,
+  diffSteps,
   extractTitle,
   getPlan,
   initSchema,
@@ -683,5 +684,109 @@ describe("savePlan re-stamps the project", () => {
     expect(updated.plan.project_id).toBe(base.projectID);
     expect(updated.plan.project_directory).toBe(base.projectDirectory);
     expect(updated.plan.status).toBe("done");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Revision diff and mark-by-text                                      */
+/* ------------------------------------------------------------------ */
+
+describe("diffSteps", () => {
+  test("reports kept, added, removed and id remap", () => {
+    const oldSteps = [
+      { step_id: "s1", text: "One" },
+      { step_id: "s2", text: "Two" },
+      { step_id: "s3", text: "Three" },
+    ];
+    // Insert a new step at the top: One/Two/Three shift to s2/s3/s4.
+    const next = [{ text: "New" }, { text: "One" }, { text: "Two" }, { text: "Three" }];
+    const diff = diffSteps(oldSteps, next);
+    expect(diff.kept).toBe(3);
+    expect(diff.added).toBe(1);
+    expect(diff.removed).toBe(0);
+    expect(diff.remapped).toEqual([
+      { from: "s1", to: "s2", text: "One" },
+      { from: "s2", to: "s3", text: "Two" },
+      { from: "s3", to: "s4", text: "Three" },
+    ]);
+  });
+
+  test("a no-op revision has no remap", () => {
+    const oldSteps = [{ step_id: "s1", text: "One" }, { step_id: "s2", text: "Two" }];
+    const diff = diffSteps(oldSteps, [{ text: "One" }, { text: "Two" }]);
+    expect(diff).toEqual({ kept: 2, added: 0, removed: 0, remapped: [] });
+  });
+
+  test("a removed step is reported", () => {
+    const oldSteps = [{ step_id: "s1", text: "One" }, { step_id: "s2", text: "Two" }];
+    const diff = diffSteps(oldSteps, [{ text: "One" }]);
+    expect(diff.kept).toBe(1);
+    expect(diff.removed).toBe(1);
+    expect(diff.added).toBe(0);
+  });
+
+  test("text match is normalized (case/whitespace)", () => {
+    const oldSteps = [{ step_id: "s1", text: "Do The Thing" }];
+    const diff = diffSteps(oldSteps, [{ text: "do the thing" }]);
+    expect(diff.kept).toBe(1);
+    expect(diff.added).toBe(0);
+    expect(diff.removed).toBe(0);
+  });
+});
+
+describe("savePlan revision diff", () => {
+  test("a create has no diff; a revision returns the step diff", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    expect(created.diff).toBeUndefined();
+
+    const updated = savePlan(db, {
+      ...base,
+      id: created.plan.id,
+      body: "# Plan\n\n- [ ] New\n- [ ] One\n- [ ] Two\n",
+    });
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.diff).toEqual({
+      kept: 2,
+      added: 1,
+      removed: 0,
+      remapped: [
+        { from: "s1", to: "s2", text: "One" },
+        { from: "s2", to: "s3", text: "Two" },
+      ],
+    });
+  });
+});
+
+describe("setStep by text", () => {
+  test("marks a step matched by normalized text", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const result = setStep(db, { id: created.plan.id, stepText: "two", status: "done" });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.plan.steps.map((step) => [step.text, step.status])).toEqual([
+      ["One", "todo"],
+      ["Two", "done"],
+    ]);
+  });
+
+  test("stepID takes precedence over stepText", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    const result = setStep(db, { id: created.plan.id, stepID: "s1", stepText: "Two", status: "done" });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.plan.steps[0]?.status).toBe("done"); // s1 = One
+  });
+
+  test("unknown stepText is rejected", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const result = setStep(db, { id: created.plan.id, stepText: "Nope", status: "done" });
+    expect(result.ok).toBe(false);
   });
 });

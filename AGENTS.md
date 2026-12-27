@@ -213,11 +213,11 @@ test/                    bun tests
   statuses; the marker must never reach the agent or the GUI. Keep
   parsing/stripping/reassembly in `src/server/plan-body.ts` (shared by server and GUI).
 - **Status is not a body edit.** `plans.get` renders step ids as `(s1)`, `(s2)`
-  …; marking status uses `plans.update` with `stepID` + `stepStatus`. `body`
-  (and `plans.save` with `id`) replaces text/structure and re-creates steps,
-  resetting ids/statuses. `plans.update` must reject `body` combined with
-  `stepID`/`position`/`stepStatus` and reject a body whose step texts are
-  unchanged (a status-only rewrite).
+  …; marking status uses `plans.update` with `stepID` (or `stepText`) +
+  `stepStatus`. `plans.update` has no `body` — progress/status only. Revise text
+  and structure with `plans.save` + `id`: it keeps step progress by text and
+  returns a step diff (kept/added/removed + the positional id remap). Never
+  delete+recreate to edit.
 - **Do not invent steps from arbitrary lists.** A body has exactly one step
   section: the canonical `Passos`/`Steps`, else the first heading that starts
   with `Tarefas`/`Tasks`/`Checklist`/`Implementação`/`Implementation`.

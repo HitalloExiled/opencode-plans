@@ -103,6 +103,13 @@ describe("routing rule", () => {
     expect(PLANS_ROUTING_RULE).toContain("every requirement the user states belongs in the plan under construction");
   });
 
+  test("gives the update decision tree and forbids delete+recreate", () => {
+    expect(PLANS_ROUTING_RULE).toContain("Updating a plan");
+    expect(PLANS_ROUTING_RULE).toContain("revise text → plans.save + id");
+    expect(PLANS_ROUTING_RULE).toContain("progress → plans.update");
+    expect(PLANS_ROUTING_RULE).toContain("never delete+recreate to edit");
+  });
+
   test("tells agents that plugin tools stay allowed in Plan mode", () => {
     expect(PLANS_ROUTING_RULE).toContain("Plan mode's restriction is on file edits");
     expect(PLANS_ROUTING_RULE).toContain("product.*, work.*, plans.* stay allowed");
@@ -118,6 +125,7 @@ describe("plans-flow extension", () => {
     expect(planner).toContain("Save at most one plan per request");
     expect(planner).toContain("do not call plans.get just to confirm");
     expect(planner).toContain("plans.update");
+    expect(planner).toContain("never delete+recreate to edit");
     expect(planner).toContain(plannerFlow());
     expect(planner).not.toContain(EXECUTOR_FLOW);
   });
