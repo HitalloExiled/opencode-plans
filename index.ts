@@ -29,12 +29,14 @@ import {
 } from "./src/server/inject.js";
 import {
   PLANS_NAMESPACE,
+  addDiscussionTool,
   deleteTool,
   doctorTool,
   getTool,
   linkTool,
   listTool,
   progressTool,
+  resolveDiscussionTool,
   saveTool,
   statusTool,
 } from "./plans.js";
@@ -110,6 +112,8 @@ export async function registerTools(ctx: Ctx) {
     editor.add({ ...progressTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...statusTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...linkTool(ctx), options: { namespace: "plans", pinned: true } });
+    editor.add({ ...addDiscussionTool(ctx), options: { namespace: "plans", pinned: true } });
+    editor.add({ ...resolveDiscussionTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...deleteTool(ctx), options: { namespace: "plans" } });
     editor.add({ ...doctorTool(ctx), options: { namespace: "plans" } });
 

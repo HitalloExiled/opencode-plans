@@ -83,6 +83,7 @@ export const EXECUTOR_FLOW = [
   "- Before updating the first step, mark the plan executing with plans.status (id + value: running). It only changes the plan's status for visual feedback; it does not touch the work item or the repository.",
   "- Before working a step, mark it doing with plans.progress (id + stepID + stepStatus); when it is done, mark it done.",
   "- If a step is blocked, stop and explain instead of silently skipping it.",
+  "- Open discussions survive compaction and agent switches: record one with plans.addDiscussion (id + text, optional stepID) when a question arises; resolve it with plans.resolveDiscussion (id + discussionID) when answered.",
   "- The plan is the source of truth: do not replan or rewrite the body.",
   "- When every step is done and nothing is blocked, do not mark the work item done: summarize the result and say it is ready for acceptance. The item stays doing; done and dropped are the user's call (or the planner's, after review).",
 ].join("\n");
@@ -258,6 +259,18 @@ export function renderPlanContext(
     lines.push("All steps are done.");
   } else {
     lines.push("No structured steps; read the body with plans.get.");
+  }
+
+  // Open discussions ride the tail too: they must survive the compaction that
+  // dropped them, and the id is here so the agent can resolve without plans.get.
+  const openDiscussions = (plan.discussions ?? []).filter((discussion) => discussion.status === "open");
+  if (openDiscussions.length > 0) {
+    lines.push(
+      "Open discussions — resolve with plans.resolveDiscussion (id + discussionID):",
+      ...openDiscussions
+        .slice(0, MAX_PENDING_STEPS)
+        .map((discussion) => `- (${discussion.id}) ${clip(discussion.text, MAX_STEP_TEXT)}`),
+    );
   }
 
   lines.push(

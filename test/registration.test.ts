@@ -29,7 +29,16 @@ describe("plans tool registration", () => {
       added
         .filter((tool) => tool.options?.pinned && tool.options?.namespace === namespace)
         .map((tool) => tool.name);
-    expect(pinned("plans")).toEqual(["save", "list", "get", "progress", "status", "link"]);
+    expect(pinned("plans")).toEqual([
+      "save",
+      "list",
+      "get",
+      "progress",
+      "status",
+      "link",
+      "addDiscussion",
+      "resolveDiscussion",
+    ]);
     expect(pinned("product")).toEqual(["list", "get", "create"]);
     expect(pinned("work")).toEqual(["list", "get", "save", "update"]);
     expect(pinned("merge")).toEqual(["list", "next", "done", "fail"]);

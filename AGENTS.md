@@ -8,7 +8,8 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
 `opencode-plans` is a self-contained OpenCode (V2) plugin:
 
 - **Tools** — persisted plans under the `plans` namespace (`plans.save`,
-  `plans.list`, `plans.get`, `plans.progress`, `plans.status`, `plans.delete`,
+  `plans.list`, `plans.get`, `plans.progress`, `plans.status`,
+  `plans.addDiscussion`, `plans.resolveDiscussion`, `plans.delete`,
   `plans.doctor`). Defined in `plans.ts`, registered in `index.ts`.
 - **GUI** — a Psychoscript side panel + global overlay (`./gui-experimental`):
   a single CJS bundle (`gui/dist/init.js`) built by **esbuild** from `src/gui/*.ts`.
@@ -241,6 +242,16 @@ test/                    bun tests
   plan notifies the agent that owns it. `move` notifies the destination.
 - **One `doing` step per plan.** `setStep` resets any other `doing` step to
   `todo` in the same transaction; keep that invariant when touching the store.
+- **Open discussions are a plan entity, not body text.** `plan_discussions`
+  (schema v16) stores structured open questions attached to a plan
+  (`plans.addDiscussion` / `plans.resolveDiscussion`, provenance = session +
+  step). They survive compaction and agent switches: open ones go to the
+  post-compaction `<plans-context>` tail and the `EXECUTOR_FLOW` line;
+  `renderPlanFull` carries a "Discussões abertas" section and
+  `renderPlanSummary` a badge. Both tools reject plans from another session
+  (like `update`); the GUI `resolveDiscussion` RPC has no session rejection —
+  the user acts explicitly. `plans.status` `done` with open discussions
+  **warns** (never blocks); the badge keeps them visible.
 - **Moving a plan is a user action.** The GUI calls the `move` RPC to move a
   project plan into the active session; tools must not move plans.
 - **The global list is ordered by project; the panel is not.** `orderPlans`

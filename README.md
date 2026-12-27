@@ -150,6 +150,26 @@ e o `npm run gui:build`).
     sessão do plano, **sem mover**. Consulta só o servidor builtin, porque o
     `plans.db` é local a ele.
 
+### Discussões abertas no plano
+
+Problemas e perguntas em aberto que surgem durante a execução ficam
+**anexados ao plano** como entidades próprias (tabela `plan_discussions`), de
+forma estruturada — não no body (que é recriado pelo `plans.save` com `id`).
+Elas sobrevivem à compactação e à troca de agente.
+
+- **Tools**: `plans.addDiscussion` (`id`, `text`, `stepID?`) registra uma
+  discussão aberta com proveniência (sessão + passo onde surgiu);
+  `plans.resolveDiscussion` (`id`, `discussionID`) marca como resolvida. Ambas
+  respeitam a posse de sessão: rejeitam plano de outra sessão. A listagem não é
+  tool própria — vive em `plans.get` e no bloco pós-compactação.
+- **Visibilidade**: `plans.get` embute as discussões; o card do painel traz um
+  badge ("N discussões") e o detalhe uma seção **Discussões abertas** com um ✓
+  para resolver cada uma (resolvidas ficam colapsadas, esmaecidas). As
+  discussões abertas entram no bloco `<plans-context>` pós-compactação e o
+  `EXECUTOR_FLOW` (role persistido por boundary) lembra de registrá-las.
+- **Guard de conclusão**: `plans.status` com `status:"done"` e discussões
+  abertas **avisa** (não bloqueia); o badge mantém a informação visível.
+
 ### Criação e edição pela UI
 
 O botão **Novo plano** abre um editor com título, objetivo/contexto e lista de
@@ -203,6 +223,7 @@ exibido sem o checklist extraído.
 
 - **Code Mode:** `tools.plans.save`, `tools.plans.list`, `tools.plans.get`,
   `tools.plans.progress`, `tools.plans.status`, `tools.plans.link`,
+  `tools.plans.addDiscussion`, `tools.plans.resolveDiscussion`,
   `tools.plans.delete`, `tools.plans.doctor`.
 - **Sessões regulares:** nomes efetivos `plans_save`, `plans_list`, ... —
   `options: { namespace: "plans" }` é o que prefixa o nome no catálogo.
@@ -282,13 +303,16 @@ dependências**; com um produto selecionada, **Executar produto**. O
 $PLANS_DB                                # override (testes/isolamento)
 ```
 
-Schema (v15):
+Schema (v16):
 
 - `plans` — id, project_id, project_directory, session_id, message_id, title,
   body (template com `<!-- plans:steps -->`), status, created_at, updated_at,
   completed_at, work_item_id.
 - `plan_steps` — plan_id, position, step_id, text, status
   (`todo` | `doing` | `done`).
+- `plan_discussions` — id, plan_id, text, status (`open` | `resolved`),
+  session_id, step_id?, created_at, resolved_at?. Proveniência da discussão
+  (sessão + passo onde surgiu); index por (plan_id, created_at).
 - `plan_touches` — plan_id, path (footprint declarado).
 - `products` / `product_repos` — produto (N repositórios) e
   `base_branch`, `max_parallel`, `verify_command`.

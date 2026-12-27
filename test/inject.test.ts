@@ -19,15 +19,17 @@ import {
   WORK_ITEMS_OPEN,
   type InjectMessage,
 } from "../src/server/inject";
-import type { Plan, StepRow, StepStatus, WorkItemRow } from "../src/server/store";
+import type { DiscussionRow, Plan, StepRow, StepStatus, WorkItemRow } from "../src/server/store";
 import {
   PLANS_NAMESPACE,
+  addDiscussionTool,
   deleteTool,
   doctorTool,
   getTool,
   linkTool,
   listTool,
   progressTool,
+  resolveDiscussionTool,
   saveTool,
   statusTool,
 } from "../plans";
@@ -66,6 +68,22 @@ const planWith = (steps: StepRow[] = []): Plan => ({
   completed_at: null,
   work_item_id: null,
   steps,
+});
+
+const discussion = (
+  id: string,
+  text: string,
+  status: "open" | "resolved",
+  step_id: string | null = null,
+): DiscussionRow => ({
+  id,
+  plan_id: "plan-1",
+  text,
+  status,
+  session_id: "ses_1",
+  step_id,
+  created_at: "2026-01-01T00:00:00.000Z",
+  resolved_at: status === "resolved" ? "2026-01-01T00:00:01.000Z" : null,
 });
 
 describe("routing rule", () => {
@@ -160,6 +178,9 @@ describe("plans-flow extension", () => {
     // The executor proposes acceptance; done/dropped stay a human decision.
     expect(EXECUTOR_FLOW).toContain("ready for acceptance");
     expect(EXECUTOR_FLOW).toContain("do not mark the work item done");
+    // Open discussions live on the plan: the role names record and resolve.
+    expect(EXECUTOR_FLOW).toContain("plans.addDiscussion");
+    expect(EXECUTOR_FLOW).toContain("plans.resolveDiscussion");
   });
 
   test("native agents and subagents get no block", () => {
@@ -296,6 +317,22 @@ describe("renderPlanContext", () => {
   test("returns nothing without a plan", () => {
     expect(renderPlanContext(undefined)).toBe("");
   });
+
+  test("lists open discussions with their ids for the tail", () => {
+    const plan = planWith([step("s1", "one", "doing", 0)]);
+    plan.discussions = [discussion("d1", "Should this use a worktree?", "open", "s1")];
+    const text = renderPlanContext(plan);
+    expect(text).toContain("Open discussions");
+    expect(text).toContain("(d1)");
+    expect(text).toContain("Should this use a worktree?");
+    expect(text).toContain("plans.resolveDiscussion");
+  });
+
+  test("omits resolved discussions from the tail", () => {
+    const plan = planWith([step("s1", "one", "doing", 0)]);
+    plan.discussions = [discussion("d1", "resolved question", "resolved")];
+    expect(renderPlanContext(plan)).not.toContain("Open discussions");
+  });
 });
 
 describe("catalog budget", () => {
@@ -320,6 +357,18 @@ describe("catalog budget", () => {
     expect(visible).toContain("active/running/done/archived/superseded");
   });
 
+  test("plans.addDiscussion shows the open-discussion contract inside the budget", () => {
+    const visible = addDiscussionTool({} as never).description.slice(0, BUDGET);
+    expect(visible).toContain("open discussion");
+    expect(visible).toContain("compaction");
+  });
+
+  test("plans.resolveDiscussion shows the resolve contract inside the budget", () => {
+    const visible = resolveDiscussionTool({} as never).description.slice(0, BUDGET);
+    expect(visible).toContain("Resolve");
+    expect(visible).toContain("idempotent");
+  });
+
   const allTools = () => [
     saveTool({} as never),
     listTool({} as never),
@@ -327,6 +376,8 @@ describe("catalog budget", () => {
     progressTool({} as never),
     statusTool({} as never),
     linkTool({} as never),
+    addDiscussionTool({} as never),
+    resolveDiscussionTool({} as never),
     deleteTool({} as never),
     doctorTool({} as never),
     listProductTool({} as never),

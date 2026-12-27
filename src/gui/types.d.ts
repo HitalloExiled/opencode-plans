@@ -33,6 +33,22 @@ interface PlanStep {
   status: StepStatus;
 }
 
+type DiscussionStatus = "open" | "resolved";
+
+/** An open discussion recorded against a plan; survives compaction and switches. */
+interface PlanDiscussion {
+  id: string;
+  planID: string;
+  text: string;
+  status: DiscussionStatus;
+  /** Session the discussion arose in (provenance). */
+  sessionID: string;
+  /** Step the discussion arose on, when known (provenance). */
+  stepID?: string | undefined;
+  createdAt: string;
+  resolvedAt?: string | undefined;
+}
+
 interface Plan {
   id: string;
   projectID: string;
@@ -47,6 +63,8 @@ interface Plan {
   completedAt?: string | undefined;
   workItemID?: string | undefined;
   steps: readonly PlanStep[];
+  /** Open discussions recorded against the plan (v16). */
+  discussions?: readonly PlanDiscussion[] | undefined;
 }
 
 interface PlanResult {
@@ -494,6 +512,7 @@ interface PlansRpcClient {
   update(input: unknown): Promise<PlanResult>;
   setPlanWorkItem(input: SetPlanWorkItemInput): Promise<OpResult>;
   setStep(input: unknown): Promise<PlanResult>;
+  resolveDiscussion(input: { id: string; discussionID: string }): Promise<PlanResult>;
   remove(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   move(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   setLocale(locale: string): Promise<null>;

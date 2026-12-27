@@ -568,6 +568,26 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     }
   }
 
+  /** Resolves one discussion from the detail; the badge and section refresh. */
+  async function resolveDiscussion(plan: Plan, discussion: PlanDiscussion): Promise<void> {
+    saving = true;
+    filterSig.Fire();
+    try {
+      const result = await api.resolveDiscussion({ id: plan.id, discussionID: discussion.id });
+      if (!result?.ok) throw new Error(result?.error ?? T("toast.resolveError"));
+      if (result.plan) {
+        detail = result.plan;
+        selSig.Fire();
+      }
+      await load(true);
+    } catch (cause) {
+      showError(T("toast.resolveError"), cause);
+    } finally {
+      saving = false;
+      filterSig.Fire();
+    }
+  }
+
   async function copyID(id: string): Promise<void> {
     try {
       System.CopyText(id);
@@ -789,6 +809,24 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     return pill({ text: T(`status.${status}`), ...(tone ? { tone } : {}) });
   }
 
+  /** The plan's open discussions — the card badge and detail section count these. */
+  function openDiscussions(plan: Plan): PlanDiscussion[] {
+    return (plan.discussions ?? []).filter((discussion) => discussion.status === "open");
+  }
+
+  /** The card's open-discussion badge; nothing when there are none open. */
+  function discussionBadge(plan: Plan): UiNode | null {
+    const open = openDiscussions(plan).length;
+    if (open === 0) return null;
+    return pill({
+      key: K(`discussion-badge-${plan.id}`),
+      text: T("discussion.badge", { count: open }),
+      icon: "comment",
+      tone: "accent",
+      help: T("discussion.badge.help"),
+    });
+  }
+
   // The progress track with its done and doing segments. Grow ratios give
   // the widths without percentage strings; the remainder fills the track.
   function progressBar(plan: Plan): UiNode {
@@ -822,6 +860,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const showRun = plan.status === "active" || plan.status === "running";
     const topRow = row({ w: "full", gap: 8, align: "center" }, [
       statusPill(plan.status),
+      discussionBadge(plan),
       text(formatDate(plan.updatedAt), { size: 11, color: "text-faint", grow: 1, noWrap: true }),
     ]);
     const children: (UiNode | null)[] = [
@@ -1238,14 +1277,59 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     );
   }
 
+  // The open-discussions section: each open discussion carries a resolve ✓;
+  // resolved ones stay below, collapsed (muted). Nothing when there are none.
+  function buildDiscussions(view: View, plan: Plan): UiNode | null {
+    const discussions = plan.discussions ?? [];
+    if (discussions.length === 0) return null;
+    const resolved = discussions.filter((discussion) => discussion.status === "resolved");
+    return col({ w: "full", gap: 6 }, [
+      text(T("discussions.title"), { size: 12, weight: "semibold", color: "text-base" }),
+      ...openDiscussions(plan).map((discussion) => discussionRow(view, plan, discussion, false)),
+      ...resolved.map((discussion) => discussionRow(view, plan, discussion, true)),
+    ]);
+  }
+
+  function discussionRow(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
+    const step = discussion.stepID
+      ? text(T("discussion.step", { stepID: discussion.stepID }), { size: 11, color: "text-faint", noWrap: true })
+      : null;
+    const content = col({ grow: 1, gap: 2 }, [
+      text(discussion.text, {
+        size: 12,
+        wrap: true,
+        ...(resolved ? { color: "text-muted" } : { color: "text-base" }),
+      }),
+      ...(step ? [step] : []),
+    ]);
+    return row({ w: "full", gap: 6, align: "center" }, [
+      resolved ? icon("check", { size: 12, color: "text-faint" }) : null,
+      content,
+      resolved
+        ? text(T("discussion.resolved"), { size: 11, color: "text-faint", noWrap: true })
+        : iconButton({
+            key: K(`discussion-resolve-${discussion.id}`),
+            icon: "check",
+            label: T("discussion.resolve"),
+            help: T("discussion.resolve"),
+            variant: "ghost-muted",
+            size: "small",
+            disabled: saving,
+            onPress: view.Handler(() => void resolveDiscussion(plan, discussion)),
+          }),
+    ]);
+  }
+
   function buildDetail(view: View, plan: Plan): UiNode {
     const parts = buildDetailHead(view, plan);
+    const discussions = buildDiscussions(view, plan);
     return col({ w: "full", h: "full", fill: "bg-base", pad: 12, gap: 10 }, [
       parts.backRow,
       parts.headRow,
       parts.meta,
       parts.progressRow,
       parts.actions,
+      ...(discussions ? [discussions] : []),
       buildDetailPanes(view, plan),
     ]);
   }
