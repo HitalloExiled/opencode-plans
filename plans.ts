@@ -20,7 +20,6 @@ import {
   getWorkItem,
   listPlans,
   recomputeImplicitDeps,
-  parseSteps,
   renderDoctor,
   renderPlanFull,
   renderPlanSummary,
@@ -31,7 +30,6 @@ import {
   updatePlan,
   type PlanStatus,
 } from "./src/server/store.js";
-import { normalizeStepText } from "./src/server/plan-body.js";
 import { emitPlanChange } from "./src/server/plan-events.js";
 import { wakeManualMergeSoon } from "./src/server/merge-session.js";
 
@@ -124,16 +122,16 @@ const updateInput = z.object({
     .min(0)
     .optional()
     .describe("Zero-based step index; fallback to stepID."),
+  stepText: z
+    .string()
+    .optional()
+    .describe("Match a step by its text."),
   stepStatus: z
     .enum(["todo", "doing", "done"])
     .optional()
-    .describe("New status; pair with stepID."),
+    .describe("New status; pair with a step."),
   status: STATUS.optional().describe("New plan status."),
   title: z.string().optional().describe("New title (rarely needed)."),
-  body: z
-    .string()
-    .optional()
-    .describe("Rewrites text/structure; not for status."),
 });
 
 const doctorInput = z.object({});
@@ -142,7 +140,7 @@ export function saveTool(ctx: Ctx) {
   return {
     name: "save",
     description:
-      "Save the plan now: Plan mode allows it (writes plans.db, not repo files). Do not wait for permission.",
+      "Save the plan: Plan mode allows it (plans.db, not repo files). With id, revises in place and keeps progress.",
     input: saveInput,
     async execute(input: z.infer<typeof saveInput>, toolCtx: ToolContext): Promise<ToolResult> {
       try {
@@ -180,14 +178,26 @@ export function saveTool(ctx: Ctx) {
                 .map((step) => `- [${step.status}] (${step.step_id}) ${step.text}`)
                 .join("\n")
             : "Sem passos extraídos.";
+        const diff = result.diff;
+        const diffLine =
+          diff && (diff.added > 0 || diff.removed > 0 || diff.remapped.length > 0)
+            ? `diff: ${diff.kept} mantidos, ${diff.added} adicionados, ${diff.removed} removidos` +
+              (diff.remapped.length > 0
+                ? `; ids: ${diff.remapped.map((r) => `${r.from}→${r.to}`).join(", ")}`
+                : "")
+            : undefined;
+        const lines = [
+          `Plano salvo: ${result.plan.title}`,
+          renderPlanSummary(result.plan),
+          `touches: ${result.plan.touches && result.plan.touches.length > 0 ? result.plan.touches.join(", ") : "none (conflicts with everything)"}`,
+          checklist,
+        ];
+        if (diffLine) lines.push(diffLine);
+        lines.push(
+          "O checklist acima já está atualizado; não chame plans.get para confirmar. Use plans.get apenas se precisar do body completo.",
+        );
         return {
-          content: [
-            `Plano salvo: ${result.plan.title}`,
-            renderPlanSummary(result.plan),
-            `touches: ${result.plan.touches && result.plan.touches.length > 0 ? result.plan.touches.join(", ") : "none (conflicts with everything)"}`,
-            checklist,
-            "O checklist acima já está atualizado; não chame plans.get para confirmar. Use plans.get apenas se precisar do body completo.",
-          ].join("\n"),
+          content: lines.join("\n"),
           metadata: {
             planID: result.plan.id,
             status: result.plan.status,
@@ -280,7 +290,7 @@ export function updateTool(ctx: Ctx) {
   return {
     name: "update",
     description:
-      "Mark a step (stepID + stepStatus) or set plan status. Never edits text; use plans.save.",
+      "Mark progress: stepID + stepStatus (or stepText), or plan status. Never edits text; revise with plans.save.",
     input: updateInput,
     async execute(input: z.infer<typeof updateInput>, toolCtx: ToolContext): Promise<ToolResult> {
       try {
@@ -291,40 +301,15 @@ export function updateTool(ctx: Ctx) {
           return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
         }
 
-        const hasStep = input.stepID !== undefined || input.position !== undefined;
-        const hasPlanChange =
-          input.status !== undefined || input.title !== undefined || input.body !== undefined;
-
-        if (input.body !== undefined && (hasStep || input.stepStatus !== undefined)) {
-          return fail(
-            "não combine body com stepID/position/stepStatus. Para marcar passos use plans.update com stepID + stepStatus (os IDs aparecem em plans.get); para reescrever o texto/estrutura use plans.save com id",
-          );
-        }
-
-        if (input.body !== undefined) {
-          const next = parseSteps(input.body);
-          const current = plan.steps;
-          const sameTexts =
-            next.length === current.length &&
-            next.every(
-              (step, index) =>
-                normalizeStepText(step.text) === normalizeStepText(current[index]!.text),
-            );
-          const sameStatuses =
-            next.length === current.length &&
-            next.every((step, index) => step.status === current[index]!.status);
-          if (sameTexts && !sameStatuses) {
-            return fail(
-              "esse body só troca os checkboxes: os textos dos passos não mudaram. Use plans.update com stepID + stepStatus; os IDs aparecem em plans.get",
-            );
-          }
-        }
+        const hasStep =
+          input.stepID !== undefined || input.position !== undefined || input.stepText !== undefined;
+        const hasPlanChange = input.status !== undefined || input.title !== undefined;
 
         if (hasStep && input.stepStatus === undefined) {
-          return fail("informe stepStatus ('todo' | 'doing' | 'done') junto com stepID/position");
+          return fail("informe stepStatus ('todo' | 'doing' | 'done') junto com stepID/position/stepText");
         }
         if (!hasStep && !hasPlanChange) {
-          return fail("informe stepID/position + stepStatus ou status/title/body");
+          return fail("informe stepID/position/stepText + stepStatus ou status/title");
         }
 
         let result = hasStep
@@ -332,6 +317,7 @@ export function updateTool(ctx: Ctx) {
               id: input.id,
               stepID: input.stepID,
               position: input.position,
+              stepText: input.stepText,
               status: input.stepStatus!,
             })
           : updatePlan(store.db, { id: input.id });
@@ -343,7 +329,6 @@ export function updateTool(ctx: Ctx) {
             id: input.id,
             status: input.status,
             title: input.title,
-            body: input.body,
           });
           if (!result.ok) return fail(result.error);
         }

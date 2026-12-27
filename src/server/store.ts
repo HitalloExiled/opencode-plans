@@ -592,7 +592,15 @@ export type Plan = PlanRow & { steps: StepRow[]; /** Files/globs the plan touche
 export type ParsedStep = { text: string; status: StepStatus };
 
 export type WriteError = { ok: false; error: string };
-export type SaveOk = { ok: true; plan: Plan };
+/** How a plan revision changed its steps (kept/added/removed + id remap). */
+export type StepDiff = {
+  kept: number;
+  added: number;
+  removed: number;
+  /** Old → new step_id for surviving steps whose position changed. */
+  remapped: Array<{ from: string; to: string; text: string }>;
+};
+export type SaveOk = { ok: true; plan: Plan; diff?: StepDiff | undefined };
 export type DeleteOk = { ok: true; plan: Plan };
 
 /* ------------------------------------------------------------------ */
@@ -672,6 +680,36 @@ function mergeSteps(existing: readonly StepRow[], parsed: readonly ParsedStep[])
           : "todo";
     return { text: step.text, status };
   });
+}
+
+/**
+ * What a revision did to the steps: kept (same normalized text), added (new),
+ * removed (gone) and the id remap for survivors whose position shifted. Step ids
+ * are positional (`s{index+1}`), so an insert/delete above a step renumbers it —
+ * this diff is what lets the agent trust an in-place edit instead of recreating.
+ */
+export function diffSteps(
+  oldSteps: readonly { step_id: string; text: string }[],
+  newSteps: readonly { text: string }[],
+): StepDiff {
+  const oldByNorm = new Map<string, { step_id: string; text: string }>();
+  for (const step of oldSteps) oldByNorm.set(normalizeStepText(step.text), step);
+  const newNorms = new Set(newSteps.map((step) => normalizeStepText(step.text)));
+  let kept = 0;
+  const remapped: Array<{ from: string; to: string; text: string }> = [];
+  newSteps.forEach((step, index) => {
+    const old = oldByNorm.get(normalizeStepText(step.text));
+    if (!old) return;
+    kept += 1;
+    const to = `s${index + 1}`;
+    if (old.step_id !== to) remapped.push({ from: old.step_id, to, text: step.text });
+  });
+  return {
+    kept,
+    added: newSteps.filter((step) => !oldByNorm.has(normalizeStepText(step.text))).length,
+    removed: oldSteps.filter((step) => !newNorms.has(normalizeStepText(step.text))).length,
+    remapped,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -997,6 +1035,9 @@ export function savePlan(db: Db, input: SavePlanInput): SaveOk | WriteError {
       ? existing.steps.map((step) => ({ text: step.text, status: step.status }))
       : parsed;
   const steps = existing ? mergeSteps(existing.steps, effective) : effective;
+  // A revision reports how the steps changed, so the agent trusts an in-place
+  // edit instead of recreating the plan (ids are positional and can shift).
+  const diff = existing ? diffSteps(existing.steps, steps) : undefined;
   // The stored body keeps a placeholder where the checklist was; `plans.get`
   // and the GUI reassemble it from plan_steps.
   const storedBody = buildTemplate(body, steps.length > 0 || isTemplate);
@@ -1080,7 +1121,7 @@ export function savePlan(db: Db, input: SavePlanInput): SaveOk | WriteError {
 
   const plan = getPlan(db, id);
   if (!plan) return { ok: false, error: "plano gravado, mas não pôde ser lido de volta" };
-  return { ok: true, plan };
+  return { ok: true, plan, diff };
 }
 
 export type UpdatePlanInput = {
@@ -1114,6 +1155,8 @@ export type SetStepInput = {
   id: string;
   stepID?: string | undefined;
   position?: number | undefined;
+  /** Match a step by its text (normalized) — stable across reorders. */
+  stepText?: string | undefined;
   status: StepStatus;
 };
 
@@ -1195,11 +1238,14 @@ export function rehomePlansForSession(
 export function setStep(db: Db, input: SetStepInput): SaveOk | WriteError {
   const plan = getPlan(db, input.id);
   if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  const stepText = input.stepText;
   const step = input.stepID
     ? plan.steps.find((item) => item.step_id === input.stepID)
     : input.position !== undefined
       ? plan.steps.find((item) => item.position === input.position)
-      : undefined;
+      : stepText !== undefined
+        ? plan.steps.find((item) => normalizeStepText(item.text) === normalizeStepText(stepText))
+        : undefined;
   if (!step) return { ok: false, error: "passo não encontrado" };
 
   const now = nowTimestamp();

@@ -189,12 +189,13 @@ transformar “Invariantes” ou “Decisões” em checklist.
 
 Na leitura, `plans.get` substitui `<!-- plans:steps -->` pela lista atual e
 nunca devolve o marcador. Cada passo aparece com seu ID, no formato
-`- [x] (s1) texto`: o `(s1)` é o valor a passar em `plans.update`. Marcar
-status nunca exige body — body serve só para mudar texto/estrutura e recria os
-passos. Por isso `plans.update` recusa `body` combinado com
-`stepStatus`/`stepID`/`position` e recusa um body cujos textos de passos não
-mudaram (troca apenas de checkboxes). No painel, a seção **Steps** é
-interativa e o body é exibido sem o checklist extraído.
+`- [x] (s1) texto`: o `(s1)` é o valor a passar em `plans.update` (que também
+aceita `stepText` para casar pelo texto do passo). `plans.update` não tem
+`body` — só progresso/status. Para revisar texto/estrutura use `plans.save` com
+`id`: preserva o progresso dos passos pelo texto e devolve um diff (mantidos/
+adicionados/removidos + remapeamento dos ids posicionais). Nunca exclua e
+recrie para editar. No painel, a seção **Steps** é interativa e o body é
+exibido sem o checklist extraído.
 
 ### Nomes e permissões
 
