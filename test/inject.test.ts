@@ -93,9 +93,7 @@ describe("routing rule", () => {
   });
 
   test("separates plans.db from the Plan-mode plan files", () => {
-    expect(PLANS_ROUTING_RULE).toContain('The Plan-mode reminder about "plan files" does not cover plans.save');
-    expect(PLANS_ROUTING_RULE).toContain("markdown files under ~/.opencode/plan");
-    expect(PLANS_ROUTING_RULE).toContain("these tools write only plans.db");
+    expect(PLANS_ROUTING_RULE).toContain('The Plan-mode reminder about "plan files" does not cover the tools plans.*');
     expect(PLANS_ROUTING_RULE).toContain("Never write a markdown copy as a substitute");
     expect(PLANS_ROUTING_RULE).toContain("plans.db is the only plan record");
   });

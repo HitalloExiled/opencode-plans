@@ -22,7 +22,7 @@ import { planProgress, type Plan, type WorkItemRow } from "./store.js";
 export const PLANS_ROUTING_RULE = [
   "Plans routing (additive; never overrides safety/correctness):",
   "- Saving is expected, not optional: when you present a final plan with no blocking question, call plans.save in the same turn. Never wait for the user to ask.",
-  '- The Plan-mode reminder about "plan files" does not cover plans.save or plans.progress/plans.status: it means markdown files under ~/.opencode/plan, while these tools write only plans.db.',
+  '- The Plan-mode reminder about "plan files" does not cover the tools plans.*.',
   "- In Plan mode, every requirement the user states belongs in the plan under construction: add steps or amend it.",
   "- Never write a markdown copy as a substitute: plans.db is the only plan record.",
   "- The plans.save result already lists the step ids; do not call plans.get just to confirm.",
