@@ -14,6 +14,7 @@ import {
   WORK_STATUS_ORDER,
   type ModelRef,
   type Plan,
+  type PlanDiscussion,
   type PlanResult,
   type Product,
   type ProductResult,
@@ -69,6 +70,7 @@ import {
   removeWorkItemDep as removeDepRow,
   updateProduct as updateProductRow,
   requireStore,
+  resolveDiscussion,
   resolveProduct,
   savePlan,
   schemaVersion,
@@ -85,6 +87,7 @@ import {
   workItemChildren,
   workItemDeps,
   type Db,
+  type DiscussionRow as StoreDiscussionRow,
   type Plan as StorePlan,
   type Product as StoreProduct,
   type SaveOk,
@@ -93,6 +96,17 @@ import {
 } from "./store.js";
 
 type Ctx = Plugin.Context;
+
+const toDiscussion = (discussion: StoreDiscussionRow): PlanDiscussion => ({
+  id: discussion.id,
+  planID: discussion.plan_id,
+  text: discussion.text,
+  status: discussion.status,
+  sessionID: discussion.session_id,
+  ...(discussion.step_id ? { stepID: discussion.step_id } : {}),
+  createdAt: discussion.created_at,
+  ...(discussion.resolved_at ? { resolvedAt: discussion.resolved_at } : {}),
+});
 
 const toPlan = (plan: StorePlan): Plan => ({
   id: plan.id,
@@ -114,6 +128,9 @@ const toPlan = (plan: StorePlan): Plan => ({
     text: step.text,
     status: step.status,
   })),
+  ...(plan.discussions && plan.discussions.length > 0
+    ? { discussions: plan.discussions.map(toDiscussion) }
+    : {}),
 });
 
 const fromWrite = (result: SaveOk | WriteError): PlanResult =>
@@ -420,6 +437,14 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
           total,
         ),
       );
+      return fromWrite(result);
+    },
+
+    resolveDiscussion: async (input) => {
+      const store = await requireStore();
+      const result = resolveDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
+      if (!result.ok) return fromWrite(result);
+      emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
       return fromWrite(result);
     },
 

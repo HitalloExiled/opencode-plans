@@ -15,16 +15,26 @@ process.env.PLANS_DB = join(dir, "plans.db");
 
 const { createRpcHandlers } = await import("../src/server/rpc");
 const {
+  addDiscussion,
   addWorkItemDep,
   createProduct,
   createWorkItem,
+  listDiscussions,
   requireStore,
   savePlan,
   setWorkItemStatus,
 } = await import("../src/server/store");
 const { bodyWithoutSteps } = await import("../src/server/plan-body");
 const { onPlanChange } = await import("../src/server/plan-events");
-const { saveTool, progressTool, statusTool, getTool, linkTool } = await import("../plans");
+const {
+  saveTool,
+  progressTool,
+  statusTool,
+  getTool,
+  linkTool,
+  addDiscussionTool,
+  resolveDiscussionTool,
+} = await import("../plans");
 
 type SyntheticInput = {
   sessionID: string;
@@ -105,6 +115,37 @@ describe("plans RPC handlers", () => {
     const found = await h.get(plan.id);
     expect(found?.id).toBe(plan.id);
     expect(found?.steps).toHaveLength(2);
+  });
+
+  test("get embeds the plan's discussions with provenance", async () => {
+    const plan = await makePlan();
+    const store = await requireStore();
+    const added = addDiscussion(store.db, { id: plan.id, text: "open question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+
+    const found = await h.get(plan.id);
+    expect(found?.discussions).toHaveLength(1);
+    expect(found?.discussions?.[0]?.text).toBe("open question");
+    expect(found?.discussions?.[0]?.status).toBe("open");
+    // Provenance: the session the discussion arose in; no step.
+    expect(found?.discussions?.[0]?.sessionID).toBe("s1");
+    expect(found?.discussions?.[0]?.stepID).toBeUndefined();
+  });
+
+  test("resolveDiscussion handler resolves and returns the plan", async () => {
+    const plan = await makePlan();
+    const store = await requireStore();
+    const added = addDiscussion(store.db, { id: plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const [open] = listDiscussions(store.db, plan.id, "open");
+    if (!open) throw new Error("discussion not recorded");
+
+    const result = await h.resolveDiscussion({ id: plan.id, discussionID: open.id });
+    expect(result.ok).toBe(true);
+    const discussions = result.ok ? (result.plan?.discussions ?? []) : [];
+    expect(discussions).toHaveLength(1);
+    expect(discussions[0]?.status).toBe("resolved");
+    expect(discussions[0]?.resolvedAt).toBeTruthy();
   });
 
   test("list scopes session and project", async () => {
@@ -496,6 +537,106 @@ describe("plans.status tool guards", () => {
     expect(detail.content).toContain("- [x] (s1) One");
     expect(detail.content).toContain("- [x] (s2) Two");
     expect(detail.content).toContain("Plan");
+  });
+});
+
+describe("plans discussion tool guards", () => {
+  const toolCtx = { sessionID: "s1", messageID: "m1" } as never;
+  const addRun = (input: Record<string, unknown>) =>
+    addDiscussionTool(ctx as never).execute(input as never, toolCtx);
+  const resolveRun = (input: Record<string, unknown>) =>
+    resolveDiscussionTool(ctx as never).execute(input as never, toolCtx);
+
+  test("addDiscussion records an open discussion and plans.get exposes it", async () => {
+    const plan = await makePlan();
+    const result = await addRun({ id: plan.id, text: "Should this use a worktree?" });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("Discussão registrada");
+    // The summary badge counts the open discussion.
+    expect(result.content).toContain("1 discussão aberta");
+
+    const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
+    expect(detail.content).toContain("Discussões abertas:");
+    expect(detail.content).toContain("Should this use a worktree?");
+    expect(detail.content).toContain("plans.resolveDiscussion");
+  });
+
+  test("addDiscussion rejects another session's plan", async () => {
+    const plan = await makePlan("# Plan\n\n- [ ] One\n", "s2");
+    const result = await addRun({ id: plan.id, text: "x" });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("outra sessão");
+  });
+
+  test("addDiscussion rejects empty text", async () => {
+    const plan = await makePlan();
+    const result = await addRun({ id: plan.id, text: "   " });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("vazia");
+  });
+
+  test("resolveDiscussion marks it resolved and the badge clears", async () => {
+    const plan = await makePlan();
+    await addRun({ id: plan.id, text: "question" });
+    const store = await requireStore();
+    const [open] = listDiscussions(store.db, plan.id, "open");
+    if (!open) throw new Error("discussion not recorded");
+
+    const result = await resolveRun({ id: plan.id, discussionID: open.id });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("Discussão resolvida");
+    // No open discussions left: the badge is gone and the section is not shown.
+    expect(result.content).not.toContain("discussão aberta");
+
+    const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
+    expect(detail.content).not.toContain("Discussões abertas:");
+  });
+
+  test("resolveDiscussion rejects an unknown discussion", async () => {
+    const plan = await makePlan();
+    const result = await resolveRun({ id: plan.id, discussionID: "nope" });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("não encontrada");
+  });
+});
+
+describe("plans completion guard (warn on done)", () => {
+  const toolCtx = { sessionID: "s1", messageID: "m1" } as never;
+  const addRun = (input: Record<string, unknown>) =>
+    addDiscussionTool(ctx as never).execute(input as never, toolCtx);
+  const statusRun = (input: Record<string, unknown>) =>
+    statusTool(ctx as never).execute(input as never, toolCtx);
+  const progressRun = (input: Record<string, unknown>) =>
+    progressTool(ctx as never).execute(input as never, toolCtx);
+
+  test("plans.status done with open discussions warns but does not block", async () => {
+    const plan = await makePlan();
+    await addRun({ id: plan.id, text: "open question" });
+    const result = await statusRun({ id: plan.id, value: "done" });
+    // Concluding is allowed (not blocked) ...
+    expect(result.content).not.toContain("❌");
+    // ... but the open discussion is surfaced as a warning.
+    expect(result.content).toContain("⚠");
+    expect(result.content).toContain("1 discussão aberta");
+    expect(result.content).toContain("plans.resolveDiscussion");
+  });
+
+  test("plans.status done without open discussions has no warning", async () => {
+    const plan = await makePlan();
+    const result = await statusRun({ id: plan.id, value: "done" });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).not.toContain("⚠");
+  });
+
+  test("the last step auto-finishes the plan and warns about open discussions", async () => {
+    const plan = await makePlan("# Plan\n\n- [ ] Only\n");
+    await addRun({ id: plan.id, text: "open question" });
+    const result = await progressRun({ id: plan.id, stepID: "s1", stepStatus: "done" });
+    expect(result.content).not.toContain("❌");
+    // The single step finishing auto-marks the plan done.
+    expect(result.content).toContain("[done]");
+    expect(result.content).toContain("⚠");
+    expect(result.content).toContain("plans.resolveDiscussion");
   });
 });
 

@@ -25,6 +25,22 @@ export type PlanStep = {
   status: StepStatus;
 };
 
+export type DiscussionStatus = "open" | "resolved";
+
+/** An open discussion recorded against a plan; survives compaction and switches. */
+export type PlanDiscussion = {
+  id: string;
+  planID: string;
+  text: string;
+  status: DiscussionStatus;
+  /** Session the discussion arose in (provenance). */
+  sessionID: string;
+  /** Step the discussion arose on, when known (provenance). */
+  stepID?: string | undefined;
+  createdAt: string;
+  resolvedAt?: string | undefined;
+};
+
 export type Plan = {
   id: string;
   projectID: string;
@@ -39,6 +55,8 @@ export type Plan = {
   completedAt?: string | undefined;
   workItemID?: string | undefined;
   steps: readonly PlanStep[];
+  /** Open discussions recorded against the plan (v16). */
+  discussions?: readonly PlanDiscussion[] | undefined;
 };
 
 export type PlanResult = {
@@ -304,6 +322,22 @@ export const planStepSchema = Schema.Struct({
   status: stepStatusSchema,
 });
 
+export const discussionStatusSchema = Schema.Union([
+  Schema.Literal("open"),
+  Schema.Literal("resolved"),
+]);
+
+export const planDiscussionSchema = Schema.Struct({
+  id: Schema.String,
+  planID: Schema.String,
+  text: Schema.String,
+  status: discussionStatusSchema,
+  sessionID: Schema.String,
+  stepID: optString,
+  createdAt: Schema.String,
+  resolvedAt: optString,
+});
+
 export const planSchema = Schema.Struct({
   id: Schema.String,
   projectID: Schema.String,
@@ -319,6 +353,7 @@ export const planSchema = Schema.Struct({
   workItemID: optString,
   touches: Schema.optional(Schema.Array(Schema.String)),
   steps: Schema.Array(planStepSchema),
+  discussions: Schema.optional(Schema.Array(planDiscussionSchema)),
 });
 
 export type PlanSummary = {
@@ -665,6 +700,11 @@ export const stepInputSchema = Schema.Struct({
   locale: optString,
 });
 
+export const resolveDiscussionInputSchema = Schema.Struct({
+  id: Schema.String,
+  discussionID: Schema.String,
+});
+
 export const removeInputSchema = Schema.Struct({
   id: Schema.String,
   sessionID: optString,
@@ -909,6 +949,10 @@ export const PlansRpc = Rpc.define({
     },
     setStep: {
       input: Schema.toStandardSchemaV1(stepInputSchema),
+      output: Schema.toStandardSchemaV1(planResultSchema),
+    },
+    resolveDiscussion: {
+      input: Schema.toStandardSchemaV1(resolveDiscussionInputSchema),
       output: Schema.toStandardSchemaV1(planResultSchema),
     },
     remove: {
