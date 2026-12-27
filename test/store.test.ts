@@ -32,6 +32,7 @@ import {
   savePlan,
   schemaVersion,
   setRunStatus,
+  setPlanStatus,
   setStep,
   updatePlan,
   type Db,
@@ -787,6 +788,99 @@ describe("setStep by text", () => {
     const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
     if (!created.ok) throw new Error(created.error);
     const result = setStep(db, { id: created.plan.id, stepText: "Nope", status: "done" });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("running plan guard", () => {
+  test("a running plan's content cannot be revised", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n## Passos\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    const running = setPlanStatus(db, created.plan.id, "running");
+    if (!running.ok) throw new Error(running.error);
+
+    const revised = savePlan(db, {
+      ...base,
+      id: created.plan.id,
+      body: "# Plan\n\n## Passos\n- [ ] Uno\n- [ ] Two\n",
+    });
+    expect(revised.ok).toBe(false);
+    // The plan is untouched: still running, steps intact.
+    const plan = getPlan(db, created.plan.id);
+    expect(plan?.status).toBe("running");
+    expect(plan?.steps.map((step) => step.text)).toEqual(["One", "Two"]);
+  });
+
+  test("progress and lifecycle stay free while running", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n## Passos\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    if (!setPlanStatus(db, created.plan.id, "running").ok) throw new Error("running");
+
+    // Step progress is not blocked.
+    const step = setStep(db, { id: created.plan.id, stepID: "s1", status: "doing" });
+    expect(step.ok).toBe(true);
+    // A status-only update (the pause path) is not blocked.
+    const paused = updatePlan(db, { id: created.plan.id, status: "active" });
+    if (!paused.ok) throw new Error(paused.error);
+    expect(paused.plan.status).toBe("active");
+  });
+
+  test("pausing a running plan unlocks content revision", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n## Passos\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    if (!setPlanStatus(db, created.plan.id, "running").ok) throw new Error("running");
+
+    const paused = setPlanStatus(db, created.plan.id, "active");
+    if (!paused.ok) throw new Error(paused.error);
+    expect(paused.plan?.status).toBe("active");
+
+    const revised = savePlan(db, {
+      ...base,
+      id: created.plan.id,
+      body: "# Plan\n\n## Passos\n- [ ] Uno\n- [ ] Two\n",
+    });
+    expect(revised.ok).toBe(true);
+  });
+
+  test("updatePlan status-only bypasses the content guard", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n## Passos\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    if (!setPlanStatus(db, created.plan.id, "running").ok) throw new Error("running");
+    const updated = updatePlan(db, { id: created.plan.id, status: "done" });
+    if (!updated.ok) throw new Error(updated.error);
+    expect(updated.plan.status).toBe("done");
+  });
+});
+
+describe("setPlanStatus", () => {
+  test("done marks every step done and stamps completed_at", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n## Passos\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    const done = setPlanStatus(db, created.plan.id, "done");
+    if (!done.ok) throw new Error(done.error);
+    expect(done.plan.status).toBe("done");
+    expect(done.plan.steps.every((step) => step.status === "done")).toBe(true);
+    expect(done.plan.completed_at).toBeTruthy();
+  });
+
+  test("archived leaves the steps untouched", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n## Passos\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const archived = setPlanStatus(db, created.plan.id, "archived");
+    if (!archived.ok) throw new Error(archived.error);
+    expect(archived.plan.status).toBe("archived");
+    expect(archived.plan.steps.map((step) => step.status)).toEqual(["todo"]);
+  });
+
+  test("a missing plan is rejected", () => {
+    const db = open();
+    const result = setPlanStatus(db, "nope", "running");
     expect(result.ok).toBe(false);
   });
 });

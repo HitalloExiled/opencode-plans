@@ -27,8 +27,9 @@ import {
   getTool,
   linkTool,
   listTool,
+  progressTool,
   saveTool,
-  updateTool,
+  statusTool,
 } from "../plans";
 import { PRODUCT_NAMESPACE, createProductTool, listProductTool } from "../product";
 import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool } from "../work";
@@ -92,9 +93,7 @@ describe("routing rule", () => {
   });
 
   test("separates plans.db from the Plan-mode plan files", () => {
-    expect(PLANS_ROUTING_RULE).toContain('The Plan-mode reminder about "plan files" does not cover plans.save');
-    expect(PLANS_ROUTING_RULE).toContain("markdown files under ~/.opencode/plan");
-    expect(PLANS_ROUTING_RULE).toContain("these tools write only plans.db");
+    expect(PLANS_ROUTING_RULE).toContain('The Plan-mode reminder about "plan files" does not cover the tools plans.*');
     expect(PLANS_ROUTING_RULE).toContain("Never write a markdown copy as a substitute");
     expect(PLANS_ROUTING_RULE).toContain("plans.db is the only plan record");
   });
@@ -106,7 +105,8 @@ describe("routing rule", () => {
   test("gives the update decision tree and forbids delete+recreate", () => {
     expect(PLANS_ROUTING_RULE).toContain("Updating a plan");
     expect(PLANS_ROUTING_RULE).toContain("revise text → plans.save + id");
-    expect(PLANS_ROUTING_RULE).toContain("progress → plans.update");
+    expect(PLANS_ROUTING_RULE).toContain("mark a step → plans.progress");
+    expect(PLANS_ROUTING_RULE).toContain("lifecycle → plans.status");
     expect(PLANS_ROUTING_RULE).toContain("never delete+recreate to edit");
   });
 
@@ -124,7 +124,8 @@ describe("plans-flow extension", () => {
     expect(planner).toContain("call plans.save in the same turn");
     expect(planner).toContain("Save at most one plan per request");
     expect(planner).toContain("do not call plans.get just to confirm");
-    expect(planner).toContain("plans.update");
+    expect(planner).toContain("plans.progress");
+    expect(planner).toContain("plans.status");
     expect(planner).toContain("never delete+recreate to edit");
     expect(planner).toContain(plannerFlow());
     expect(planner).not.toContain(EXECUTOR_FLOW);
@@ -151,7 +152,7 @@ describe("plans-flow extension", () => {
     expect(EXECUTOR_FLOW).toContain("doing");
     expect(EXECUTOR_FLOW).toContain("done");
     // The executor marks the plan running before the first step, for visual feedback only.
-    expect(EXECUTOR_FLOW).toContain("status: running");
+    expect(EXECUTOR_FLOW).toContain("value: running");
     expect(EXECUTOR_FLOW).toContain("visual feedback");
     // The short dedicated prompt relies on the tail for these rules.
     expect(EXECUTOR_FLOW).toContain("source of truth");
@@ -308,16 +309,23 @@ describe("catalog budget", () => {
     expect(visible).toContain("plans.db");
   });
 
-  test("plans.update shows the call shape inside the budget", () => {
-    const visible = updateTool({} as never).description.slice(0, BUDGET);
-    expect(visible).toContain("stepID + stepStatus");
+  test("plans.progress shows the call shape inside the budget", () => {
+    const visible = progressTool({} as never).description.slice(0, BUDGET);
+    expect(visible).toContain("stepID");
+    expect(visible).toContain("stepStatus");
+  });
+
+  test("plans.status shows the lifecycle values inside the budget", () => {
+    const visible = statusTool({} as never).description.slice(0, BUDGET);
+    expect(visible).toContain("active/running/done/archived/superseded");
   });
 
   const allTools = () => [
     saveTool({} as never),
     listTool({} as never),
     getTool({} as never),
-    updateTool({} as never),
+    progressTool({} as never),
+    statusTool({} as never),
     linkTool({} as never),
     deleteTool({} as never),
     doctorTool({} as never),

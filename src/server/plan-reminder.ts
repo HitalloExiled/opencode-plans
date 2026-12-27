@@ -48,7 +48,7 @@ export const PLAN_REMINDER = enter(PLAN_DIR);
  * core exactly for the native `plan` agent.
  */
 export const PLANNER_REMINDER = `<system-reminder>
-You are in Plan mode. Discuss the plan with the user directly in the conversation. The plan record lives in plans.db (plans.save/plans.update), not markdown files.
+You are in Plan mode. Discuss the plan with the user directly in the conversation. The plan record lives in plans.db (plans.save/plans.progress/plans.status), not markdown files.
 
 Do not modify any files.
 
