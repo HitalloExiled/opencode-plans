@@ -328,6 +328,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         sessionID: input.sessionID,
         workItemID: input.workItemID ?? null,
         touches: input.touches,
+        locale: notificationLocale(input.locale),
       });
       if (result.ok) {
         emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
@@ -348,6 +349,7 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
         status: input.status,
         title: input.title,
         body: input.body,
+        locale: notificationLocale(input.locale),
       });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });

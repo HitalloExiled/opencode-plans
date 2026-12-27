@@ -28,6 +28,7 @@ import {
   renderPlanBody,
   STEPS_PLACEHOLDER,
 } from "./plan-body.js";
+import { tn, type NotificationLocale } from "./notifications.js";
 
 /* ------------------------------------------------------------------ */
 /* DB path                                                             */
@@ -966,6 +967,8 @@ export type SavePlanInput = {
   messageID?: string | undefined;
   steps?: readonly { text: string; status?: StepStatus | undefined }[] | undefined;
   status?: PlanStatus | undefined;
+  /** Locale for the running-plan guard message; defaults to en-us. */
+  locale?: NotificationLocale | undefined;
   /** Links the plan to a work item; one plan per item. */
   workItemID?: string | null | undefined;
   /** Declared footprint: undefined keeps it, [] clears it. */
@@ -996,6 +999,13 @@ export function savePlan(db: Db, input: SavePlanInput): SaveOk | WriteError {
 
   const existing = input.id ? getPlan(db, input.id) : undefined;
   if (input.id && !existing) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  // A running plan's content is immutable: the user must pause it (status back
+  // to active, which returns the session to the planner) before revising.
+  // Progress and lifecycle use their own paths (setStep / setPlanStatus) and
+  // never reach this guard, so marking steps and pausing stay free.
+  if (existing && existing.status === "running") {
+    return { ok: false, error: tn(input.locale ?? "en-us", "guard.running") };
+  }
 
   const workItemID = input.workItemID === undefined ? (existing?.work_item_id ?? null) : input.workItemID;
   if (workItemID !== null) {
@@ -1129,11 +1139,18 @@ export type UpdatePlanInput = {
   title?: string | undefined;
   body?: string | undefined;
   status?: PlanStatus | undefined;
+  locale?: NotificationLocale | undefined;
 };
 
 export function updatePlan(db: Db, input: UpdatePlanInput): SaveOk | WriteError {
   const existing = getPlan(db, input.id);
   if (!existing) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  // A status-only update is the lifecycle path: it bypasses savePlan (and the
+  // running-plan content guard) so pausing a running plan back to active works.
+  if (input.body === undefined && input.title === undefined) {
+    if (input.status !== undefined) return setPlanStatus(db, existing.id, input.status);
+    return { ok: true, plan: existing };
+  }
   return savePlan(db, {
     id: existing.id,
     title: input.title ?? existing.title,
@@ -1143,12 +1160,47 @@ export function updatePlan(db: Db, input: UpdatePlanInput): SaveOk | WriteError 
     sessionID: existing.session_id,
     messageID: existing.message_id ?? undefined,
     status: input.status,
-    // A status/title-only update must not lose steps when the stored body is
-    // already a template (or has no checklist of its own).
+    locale: input.locale,
+    // A title-only update must not lose steps when the stored body is already a
+    // template (or has no checklist of its own).
     ...(input.body === undefined
       ? { steps: existing.steps.map((step) => ({ text: step.text, status: step.status })) }
       : {}),
   });
+}
+
+/**
+ * Sets the plan's lifecycle status directly, without touching body or steps.
+ * This is the lifecycle path — it is NOT subject to the running-plan content
+ * guard: the executor marks `running`, the user pauses back to `active`, and
+ * the planner archives. Status changes are always allowed.
+ */
+export function setPlanStatus(db: Db, id: string, status: PlanStatus): SaveOk | WriteError {
+  const existing = getPlan(db, id);
+  if (!existing) return { ok: false, error: `plano não encontrado: ${id}` };
+  const now = nowTimestamp();
+  const completedAt = status === "done" ? (existing.completed_at ?? now) : null;
+  try {
+    transaction(db, () => {
+      db.prepare("UPDATE plans SET status = ?, updated_at = ?, completed_at = ? WHERE id = ?").run(
+        status,
+        now,
+        completedAt,
+        id,
+      );
+      // A plan marked done is done all the way down.
+      if (status === "done") {
+        db.prepare("UPDATE plan_steps SET status = 'done' WHERE plan_id = ?").run(id);
+      }
+    });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  // The plan finishing closes/enqueues its work item; reopening puts it back.
+  closeWorkItemForPlan(db, id);
+  const plan = getPlan(db, id);
+  if (!plan) return { ok: false, error: "status atualizado, mas o plano não pôde ser lido de volta" };
+  return { ok: true, plan };
 }
 
 export type SetStepInput = {

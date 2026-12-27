@@ -24,7 +24,7 @@ const {
 } = await import("../src/server/store");
 const { bodyWithoutSteps } = await import("../src/server/plan-body");
 const { onPlanChange } = await import("../src/server/plan-events");
-const { saveTool, updateTool, getTool, linkTool } = await import("../plans");
+const { saveTool, progressTool, statusTool, getTool, linkTool } = await import("../plans");
 
 type SyntheticInput = {
   sessionID: string;
@@ -382,12 +382,56 @@ describe("plans RPC handlers", () => {
     expect(notifications[0]?.text).toContain("pending");
     expect(notifications[0]?.description).toContain("Reopened");
   });
+
+  test("save rejects revising a running plan with the localized guard message", async () => {
+    const plan = await makePlan();
+    const running = await h.update({ id: plan.id, status: "running", sessionID: "s1" });
+    expect(running.ok).toBe(true);
+
+    const rejected = await h.save({
+      id: plan.id,
+      title: "Changed",
+      body: "# Changed\n\n## Passos\n\n- [ ] A\n",
+      steps: ["A"],
+      sessionID: "s1",
+      locale: "en-us",
+    });
+    expect(rejected.ok).toBe(false);
+    expect(rejected.ok === false && rejected.error).toContain("executing");
+    expect(rejected.ok === false && rejected.error).toContain("Pause");
+
+    // The panel editor passes its locale, so PT-BR users get the PT message.
+    const pt = await h.save({
+      id: plan.id,
+      title: "Changed",
+      body: "# Changed\n\n## Passos\n\n- [ ] A\n",
+      steps: ["A"],
+      sessionID: "s1",
+      locale: "pt-br",
+    });
+    expect(pt.ok).toBe(false);
+    expect(pt.ok === false && pt.error).toContain("execução");
+  });
+
+  test("a status-only update is never blocked, even while running (the pause path)", async () => {
+    const plan = await makePlan();
+    await h.update({ id: plan.id, status: "running", sessionID: "s1" });
+
+    const paused = await h.update({
+      id: plan.id,
+      status: "active",
+      sessionID: "s1",
+      silent: true,
+    });
+    expect(paused.ok).toBe(true);
+    expect(paused.ok && paused.plan?.status).toBe("active");
+  });
 });
 
-describe("plans.update tool guards", () => {
+describe("plans.progress tool guards", () => {
   const toolCtx = { sessionID: "s1", messageID: "m1" } as never;
   const run = (input: Record<string, unknown>) =>
-    updateTool(ctx as never).execute(input as never, toolCtx);
+    progressTool(ctx as never).execute(input as never, toolCtx);
 
   test("marks a step by stepID and plans.get exposes its id", async () => {
     const plan = await makePlan();
@@ -410,12 +454,48 @@ describe("plans.update tool guards", () => {
     expect(detail.content).toContain("- [x] (s2) Two");
   });
 
-  test("update does not edit text; revising goes through plans.save", async () => {
+  test("progress needs a step reference", async () => {
     const plan = await makePlan();
-    // body is no longer a parameter: an update carrying only a body is rejected.
+    const result = await run({ id: plan.id, stepStatus: "doing" });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("informe stepID ou stepText");
+  });
+
+  test("progress does not edit text; revising goes through plans.save", async () => {
+    const plan = await makePlan();
+    // body is no longer a parameter: a progress call carrying only a body is
+    // rejected — it never reaches the store.
     const result = await run({ id: plan.id, body: "# Plan\n\n- [x] Uno\n- [ ] Two\n" });
     expect(result.content).toContain("❌");
-    expect(result.content).toContain("informe stepID/position/stepText");
+    expect(result.content).toContain("informe stepID ou stepText");
+  });
+});
+
+describe("plans.status tool guards", () => {
+  const toolCtx = { sessionID: "s1", messageID: "m1" } as never;
+  const run = (input: Record<string, unknown>) =>
+    statusTool(ctx as never).execute(input as never, toolCtx);
+
+  test("sets the lifecycle status", async () => {
+    const plan = await makePlan();
+    const result = await run({ id: plan.id, value: "running" });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("Plano atualizado");
+
+    const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
+    expect(detail.content).toContain("running");
+  });
+
+  test("status does not touch content or steps", async () => {
+    const plan = await makePlan();
+    const result = await run({ id: plan.id, value: "done" });
+    expect(result.content).not.toContain("❌");
+
+    const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
+    // Steps are all done (the plan finishing marks them) and the title is intact.
+    expect(detail.content).toContain("- [x] (s1) One");
+    expect(detail.content).toContain("- [x] (s2) Two");
+    expect(detail.content).toContain("Plan");
   });
 });
 

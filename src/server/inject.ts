@@ -22,11 +22,11 @@ import { planProgress, type Plan, type WorkItemRow } from "./store.js";
 export const PLANS_ROUTING_RULE = [
   "Plans routing (additive; never overrides safety/correctness):",
   "- Saving is expected, not optional: when you present a final plan with no blocking question, call plans.save in the same turn. Never wait for the user to ask.",
-  '- The Plan-mode reminder about "plan files" does not cover plans.save or plans.update: it means markdown files under ~/.opencode/plan, while these tools write only plans.db.',
+  '- The Plan-mode reminder about "plan files" does not cover plans.save or plans.progress/plans.status: it means markdown files under ~/.opencode/plan, while these tools write only plans.db.',
   "- In Plan mode, every requirement the user states belongs in the plan under construction: add steps or amend it.",
   "- Never write a markdown copy as a substitute: plans.db is the only plan record.",
   "- The plans.save result already lists the step ids; do not call plans.get just to confirm.",
-  '- Updating a plan: new → plans.save; revise text → plans.save + id (progress kept); progress → plans.update (stepID/stepText + stepStatus); never delete+recreate to edit.',
+  '- Updating a plan: new → plans.save; revise text → plans.save + id (progress kept); mark a step → plans.progress (stepID/stepText + stepStatus); lifecycle → plans.status (id + value); never delete+recreate to edit.',
   "- Work items are the user's needs (title + body); the plan is the how. Never put steps in an item.",
   "- Read the backlog with work.list/work.get and record needs with work.save (max 3 per request, deduped); work.update changes status, order, parent and deps.",
   "- Plan mode's restriction is on file edits; product.*, work.*, plans.* stay allowed.",
@@ -54,9 +54,9 @@ export const PLANS_FLOW_OPEN = "<plans-flow>";
 const PLANS_FLOW_COMMON = [
   "Persisted plans flow (plans.db is the plan record; this flow keeps no markdown copies):",
   "- Saving is expected, not optional: when you present a final plan with no blocking question, call plans.save in the same turn. Never wait for the user to ask.",
-  "- Save at most one plan per request: if this request already saved one, update it with plans.update instead of saving another.",
+  "- Save at most one plan per request: if this request already saved one, revise it with plans.save + id instead of saving another.",
   "- The plans.save result already lists the step ids; do not call plans.get just to confirm.",
-  '- Updating a plan: new → plans.save; revise text → plans.save + id (progress kept); progress → plans.update (stepID/stepText + stepStatus); never delete+recreate to edit.',
+  '- Updating a plan: new → plans.save; revise text → plans.save + id (progress kept); mark a step → plans.progress (stepID/stepText + stepStatus); lifecycle → plans.status (id + value); never delete+recreate to edit.',
 ];
 
 /**
@@ -80,8 +80,8 @@ export function plannerFlow(): string {
 export const EXECUTOR_FLOW = [
   "Role: executor.",
   "- The user message names the plan id. Read it with plans.get and follow its steps in order.",
-  "- Before updating the first step, mark the plan executing with plans.update (id + status: running). It only changes the plan's status for visual feedback; it does not touch the work item or the repository.",
-  "- Before working a step, mark it doing with plans.update (id + stepID + stepStatus); when it is done, mark it done.",
+  "- Before updating the first step, mark the plan executing with plans.status (id + value: running). It only changes the plan's status for visual feedback; it does not touch the work item or the repository.",
+  "- Before working a step, mark it doing with plans.progress (id + stepID + stepStatus); when it is done, mark it done.",
   "- If a step is blocked, stop and explain instead of silently skipping it.",
   "- The plan is the source of truth: do not replan or rewrite the body.",
   "- When every step is done and nothing is blocked, do not mark the work item done: summarize the result and say it is ready for acceptance. The item stays doing; done and dropped are the user's call (or the planner's, after review).",
@@ -262,7 +262,7 @@ export function renderPlanContext(
 
   lines.push(
     "",
-    "Mark progress with plans.update (stepID + stepStatus: 'doing' then 'done'); never rewrite the body for status. Use plans.get only for text missing here.",
+    "Mark progress with plans.progress (stepID + stepStatus: 'doing' then 'done'); never rewrite the body for status. Use plans.get only for text missing here.",
     PLANS_CONTEXT_CLOSE,
   );
   return lines.join("\n");

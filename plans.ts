@@ -25,9 +25,9 @@ import {
   renderPlanSummary,
   requireStore,
   savePlan,
+  setPlanStatus,
   setPlanWorkItem,
   setStep,
-  updatePlan,
   type PlanStatus,
 } from "./src/server/store.js";
 import { emitPlanChange } from "./src/server/plan-events.js";
@@ -110,28 +110,16 @@ const getInput = z.preprocess(
   }),
 );
 
-const updateInput = z.object({
+const progressInput = z.object({
   id: z.string().min(1).describe("Plan id."),
-  stepID: z
-    .string()
-    .optional()
-    .describe("Step id (s1…); fallback is position."),
-  position: z
-    .number()
-    .int()
-    .min(0)
-    .optional()
-    .describe("Zero-based step index; fallback to stepID."),
-  stepText: z
-    .string()
-    .optional()
-    .describe("Match a step by its text."),
-  stepStatus: z
-    .enum(["todo", "doing", "done"])
-    .optional()
-    .describe("New status; pair with a step."),
-  status: STATUS.optional().describe("New plan status."),
-  title: z.string().optional().describe("New title (rarely needed)."),
+  stepID: z.string().optional().describe("Step id (s1…) from plans.get."),
+  stepText: z.string().optional().describe("Match the step by its text."),
+  stepStatus: z.enum(["todo", "doing", "done"]).describe("New step status."),
+});
+
+const statusInput = z.object({
+  id: z.string().min(1).describe("Plan id."),
+  value: STATUS.describe("New plan lifecycle status."),
 });
 
 const doctorInput = z.object({});
@@ -286,13 +274,13 @@ export function getTool(ctx: Ctx) {
   };
 }
 
-export function updateTool(ctx: Ctx) {
+export function progressTool(ctx: Ctx) {
   return {
-    name: "update",
+    name: "progress",
     description:
-      "Mark progress: stepID + stepStatus (or stepText), or plan status. Never edits text; revise with plans.save.",
-    input: updateInput,
-    async execute(input: z.infer<typeof updateInput>, toolCtx: ToolContext): Promise<ToolResult> {
+      "Mark step progress: stepID or stepText + stepStatus. Never edits text; revise with plans.save.",
+    input: progressInput,
+    async execute(input: z.infer<typeof progressInput>, toolCtx: ToolContext): Promise<ToolResult> {
       try {
         const store = await requireStore();
         const plan = getPlan(store.db, input.id);
@@ -300,43 +288,56 @@ export function updateTool(ctx: Ctx) {
         if (plan.session_id !== String(toolCtx.sessionID)) {
           return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
         }
-
-        const hasStep =
-          input.stepID !== undefined || input.position !== undefined || input.stepText !== undefined;
-        const hasPlanChange = input.status !== undefined || input.title !== undefined;
-
-        if (hasStep && input.stepStatus === undefined) {
-          return fail("informe stepStatus ('todo' | 'doing' | 'done') junto com stepID/position/stepText");
+        if (input.stepID === undefined && input.stepText === undefined) {
+          return fail("informe stepID ou stepText do passo a marcar");
         }
-        if (!hasStep && !hasPlanChange) {
-          return fail("informe stepID/position/stepText + stepStatus ou status/title");
-        }
-
-        let result = hasStep
-          ? setStep(store.db, {
-              id: input.id,
-              stepID: input.stepID,
-              position: input.position,
-              stepText: input.stepText,
-              status: input.stepStatus!,
-            })
-          : updatePlan(store.db, { id: input.id });
-
+        const result = setStep(store.db, {
+          id: input.id,
+          stepID: input.stepID,
+          stepText: input.stepText,
+          status: input.stepStatus,
+        });
         if (!result.ok) return fail(result.error);
-
-        if (hasPlanChange) {
-          result = updatePlan(store.db, {
-            id: input.id,
-            status: input.status,
-            title: input.title,
-          });
-          if (!result.ok) return fail(result.error);
-        }
-
         emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
         // A plan can finish here: manual executions queue a merge to drain.
         wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);
+        return {
+          content: [
+            `Plano atualizado: ${result.plan.title}`,
+            renderPlanSummary(result.plan),
+          ].join("\n"),
+          metadata: {
+            planID: result.plan.id,
+            status: result.plan.status,
+            steps: result.plan.steps.length,
+          },
+        };
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}
 
+export function statusTool(ctx: Ctx) {
+  return {
+    name: "status",
+    description:
+      "Set the plan's lifecycle status (active/running/done/archived/superseded). Does not edit content.",
+    input: statusInput,
+    async execute(input: z.infer<typeof statusInput>, toolCtx: ToolContext): Promise<ToolResult> {
+      try {
+        const store = await requireStore();
+        const plan = getPlan(store.db, input.id);
+        if (!plan) return fail(`plano não encontrado: ${input.id}`);
+        if (plan.session_id !== String(toolCtx.sessionID)) {
+          return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
+        }
+        const result = setPlanStatus(store.db, input.id, input.value);
+        if (!result.ok) return fail(result.error);
+        emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+        // A plan can finish here: manual executions queue a merge to drain.
+        wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);
         return {
           content: [
             `Plano atualizado: ${result.plan.title}`,

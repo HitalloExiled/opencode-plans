@@ -18,7 +18,7 @@ permissão. O lembrete do Plan mode sobre "plan files" (arquivos markdown em
 leitura errada da regra. Uma escolha
 **opcional/recomendada** não bloqueia o save: o passo entra no plano marcado
 como “(Opcional, recomendado)”. Salvar/editar o plano
-(`plans.save`/`plans.update`) é permitido no **Plan mode** porque grava apenas o
+(`plans.save`/`plans.progress`/`plans.status`) é permitido no **Plan mode** porque grava apenas o
 `plans.db`, não arquivos do repositório; só editar arquivos exige Build. O
 usuário também pode usar `/save-plan` (captura direta) ou o botão **Salvar do
 agente**, que apenas envia um hint para o agente chamar `plans.save`. Não há
@@ -65,8 +65,8 @@ e o `npm run gui:build`).
    plano vive no `plans.db`. Ele recebe o mesmo reminder que o core injeta no
    Plan, antes do prompt e inclusive depois de compactação. Por cima do clone,
    um bloco `<plans-flow>` na cauda pede para salvar o plano no mesmo turno
-   (`plans.save`, um por pedido) e marcar progresso (`plans.update`,
-   `doing` -> `done`). A mensagem de execução só nomeia o plano (e o item) e a
+   (`plans.save`, um por pedido) e marcar progresso (`plans.progress`,
+   `doing` -> `done`) e lifecycle (`plans.status`). A mensagem de execução só nomeia o plano (e o item) e a
    de planejamento o item e o corpo: o contrato vai na cauda `<plans-flow>`.
 3. **Persiste um plano** (`plans.save`) com título, Markdown, passos e vínculo
    ao projeto/sessão. O `plans.save` aceita `id` para **substituir o
@@ -76,17 +76,20 @@ e o `npm run gui:build`).
    `<!-- plans:steps -->` no lugar do checklist.
 4. **Lista e lê planos** (`plans.list`, `plans.get`): por padrão só a
    **sessão atual**; `scope: "project"` é opt-in para ver/ler planos de outras
-   sessões do mesmo projeto. O `get`/`update`/`delete` das tools recusam plano
+   sessões do mesmo projeto. O `get`/`progress`/`status`/`delete` das tools recusam plano
    de outra sessão.
-5. **Marca progresso** (`plans.update`): passos `todo`/`doing`/`done`
-   (`stepID` + `stepStatus`) e status do plano (`active`, `done`, `archived`,
+5. **Marca progresso e lifecycle**: `plans.progress` marca passos
+   `todo`/`doing`/`done` (`stepID` ou `stepText` + `stepStatus`); `plans.status`
+   muda o status do plano (`active`, `running`, `done`, `archived`,
    `superseded`). Os IDs (`s1`, `s2`, …) aparecem no `plans.get`; use-os em
    vez de reescrever o body. No máximo um passo por plano fica `doing`; marcar
    outro volta o anterior para `todo`. Quando todos os passos ficam `done`, o
    plano vira `done`. O agente marca `doing` antes de começar um passo e
-   `done` ao concluir.
+   `done` ao concluir. Um plano `running` tem o **conteúdo travado**: revisar
+   exige Pause (status de volta a `active`); `progress`/`status` são sempre
+   livres.
 6. **Injeta uma regra de routing (system)**: em todo request o plugin anexa um
-   system part constante (`Plans routing`) liberando `plans.save`/`plans.update`
+   system part constante (`Plans routing`) liberando `plans.save`/`plans.progress`/`plans.status`
    no Plan mode e lembrando de salvar o plano final no mesmo turno. O texto é
    byte-idêntico entre requests, então o prefixo do KV cache não muda. A mesma
    regra é reenviada no hook `compaction` (para agentes não-flow), pelo mesmo
@@ -113,7 +116,7 @@ e o `npm run gui:build`).
 10. **Executa o plano**: no card e no detalhe de um plano **active**, o botão
    **Executar** move o plano para a sessão atual quando necessário, troca o
    agente da sessão para o **Executor** e envia um prompt para o agente ler o plano
-   com `plans.get`, seguir os passos e atualizar o estado com `plans.update`.
+   com `plans.get`, seguir os passos e atualizar o estado com `plans.progress`/`plans.status`.
    O prompt é uma mensagem de usuário normal (sem `delivery: "queue"`), então
    inicia o turno imediatamente; o botão só habilita com a sessão ociosa. O
    prompt orienta o agente a ler com `plans.get` quando o plano não estiver na
@@ -166,7 +169,7 @@ O plugin escreve no request em dois lugares, com regras opostas:
 - **Tail (dinâmico):** o bloco `<plans-context>` com o plano da sessão e os
   pendentes é anexado à última mensagem do usuário, e só quando o request tem
   uma parte de compactação. Dado dinâmico nunca vai para o system: mudaria o
-  prefixo a cada `plans.update`.
+  prefixo a cada `plans.progress`.
 
 Não há nudge pós-turno. A obrigação de salvar vem da regra no system, que
 compete no mesmo nível com o “Do not modify any other files” do Plan mode e
@@ -189,9 +192,9 @@ transformar “Invariantes” ou “Decisões” em checklist.
 
 Na leitura, `plans.get` substitui `<!-- plans:steps -->` pela lista atual e
 nunca devolve o marcador. Cada passo aparece com seu ID, no formato
-`- [x] (s1) texto`: o `(s1)` é o valor a passar em `plans.update` (que também
-aceita `stepText` para casar pelo texto do passo). `plans.update` não tem
-`body` — só progresso/status. Para revisar texto/estrutura use `plans.save` com
+`- [x] (s1) texto`: o `(s1)` é o valor a passar em `plans.progress` (que também
+aceita `stepText` para casar pelo texto do passo). `plans.progress` e
+`plans.status` não editam texto. Para revisar texto/estrutura use `plans.save` com
 `id`: preserva o progresso dos passos pelo texto e devolve um diff (mantidos/
 adicionados/removidos + remapeamento dos ids posicionais). Nunca exclua e
 recrie para editar. No painel, a seção **Steps** é interativa e o body é
@@ -200,8 +203,8 @@ exibido sem o checklist extraído.
 ### Nomes e permissões
 
 - **Code Mode:** `tools.plans.save`, `tools.plans.list`, `tools.plans.get`,
-  `tools.plans.update`, `tools.plans.link`, `tools.plans.delete`,
-  `tools.plans.doctor`.
+  `tools.plans.progress`, `tools.plans.status`, `tools.plans.link`,
+  `tools.plans.delete`, `tools.plans.doctor`.
 - **Sessões regulares:** nomes efetivos `plans_save`, `plans_list`, ... —
   `options: { namespace: "plans" }` é o que prefixa o nome no catálogo.
 - O Plan agent é instruído a chamar `plans.save` ao apresentar o plano final;

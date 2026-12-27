@@ -27,7 +27,17 @@ import {
   WORK_ITEMS_OPEN,
   type InjectMessage,
 } from "./src/server/inject.js";
-import { PLANS_NAMESPACE, deleteTool, doctorTool, getTool, linkTool, listTool, saveTool, updateTool } from "./plans.js";
+import {
+  PLANS_NAMESPACE,
+  deleteTool,
+  doctorTool,
+  getTool,
+  linkTool,
+  listTool,
+  progressTool,
+  saveTool,
+  statusTool,
+} from "./plans.js";
 import { PRODUCT_NAMESPACE, createProductTool, getProductTool, listProductTool } from "./product.js";
 import { WORK_NAMESPACE, getWorkTool, listWorkTool, saveWorkTool, updateWorkTool } from "./work.js";
 import { MERGE_NAMESPACE, mergeDoneTool, mergeFailTool, mergeListTool, mergeNextTool } from "./merge.js";
@@ -97,7 +107,8 @@ export async function registerTools(ctx: Ctx) {
     editor.add({ ...saveTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...listTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...getTool(ctx), options: { namespace: "plans", pinned: true } });
-    editor.add({ ...updateTool(ctx), options: { namespace: "plans", pinned: true } });
+    editor.add({ ...progressTool(ctx), options: { namespace: "plans", pinned: true } });
+    editor.add({ ...statusTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...linkTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...deleteTool(ctx), options: { namespace: "plans" } });
     editor.add({ ...doctorTool(ctx), options: { namespace: "plans" } });
