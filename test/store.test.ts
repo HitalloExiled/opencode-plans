@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
+  addDiscussion,
   countPlans,
   createProduct,
   createRun,
@@ -23,11 +24,13 @@ import {
   initSchema,
   inActiveRun,
   listPlans,
+  listDiscussions,
   SCHEMA_VERSION,
   movePlan,
   parseSteps,
   planProgress,
   rehomePlansForSession,
+  resolveDiscussion,
   renderPlanFull,
   savePlan,
   schemaVersion,
@@ -882,5 +885,140 @@ describe("setPlanStatus", () => {
     const db = open();
     const result = setPlanStatus(db, "nope", "running");
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("plan_discussions schema (v16)", () => {
+  test("a fresh database is at schema 16 with the discussions table", () => {
+    const db = open();
+    expect(SCHEMA_VERSION).toBe(16);
+    expect(schemaVersion(db)).toBe(16);
+    // The table exists and is queryable.
+    expect(listDiscussions(db, "nope")).toEqual([]);
+  });
+
+  test("initSchema is idempotent and re-creates a missing discussions table", () => {
+    const db = open();
+    // Simulate a database that predates v16: drop the table and the version,
+    // then re-run initSchema (the path an existing plans.db takes on upgrade).
+    db.prepare("DROP TABLE plan_discussions").run();
+    db.prepare("PRAGMA user_version = 15").run();
+    initSchema(db);
+    expect(schemaVersion(db)).toBe(16);
+    // The table is back and usable.
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const added = addDiscussion(db, { id: created.plan.id, text: "why?", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    expect(listDiscussions(db, created.plan.id)).toHaveLength(1);
+  });
+});
+
+describe("plan discussions", () => {
+  test("addDiscussion records an open discussion with provenance", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const added = addDiscussion(db, {
+      id: created.plan.id,
+      text: "Should this use a worktree?",
+      sessionID: "s1",
+      stepID: "s2",
+    });
+    if (!added.ok) throw new Error(added.error);
+
+    const discussions = listDiscussions(db, created.plan.id);
+    expect(discussions).toHaveLength(1);
+    expect(discussions[0]?.text).toBe("Should this use a worktree?");
+    expect(discussions[0]?.status).toBe("open");
+    expect(discussions[0]?.session_id).toBe("s1");
+    expect(discussions[0]?.step_id).toBe("s2");
+    expect(discussions[0]?.resolved_at).toBeNull();
+
+    // getPlan embeds the discussions.
+    const plan = getPlan(db, created.plan.id);
+    expect(plan?.discussions).toHaveLength(1);
+    expect(plan?.discussions?.[0]?.text).toBe("Should this use a worktree?");
+  });
+
+  test("addDiscussion rejects empty text and a missing plan", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+
+    const empty = addDiscussion(db, { id: created.plan.id, text: "   ", sessionID: "s1" });
+    expect(empty.ok).toBe(false);
+
+    const missing = addDiscussion(db, { id: "nope", text: "x", sessionID: "s1" });
+    expect(missing.ok).toBe(false);
+  });
+
+  test("addDiscussion without a step stores null provenance", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const added = addDiscussion(db, { id: created.plan.id, text: "open question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    expect(listDiscussions(db, created.plan.id)[0]?.step_id).toBeNull();
+  });
+
+  test("resolveDiscussion marks it resolved and stamps resolved_at", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const added = addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+
+    const resolved = resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    if (!resolved.ok) throw new Error(resolved.error);
+
+    expect(listDiscussions(db, created.plan.id, "open")).toHaveLength(0);
+    const all = listDiscussions(db, created.plan.id);
+    expect(all[0]?.status).toBe("resolved");
+    expect(all[0]?.resolved_at).toBeTruthy();
+  });
+
+  test("resolveDiscussion is idempotent and rejects unknown ids", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const added = addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+
+    resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    const again = resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    expect(again.ok).toBe(true); // already resolved: no-op
+    expect(listDiscussions(db, created.plan.id, "resolved")).toHaveLength(1);
+
+    const missing = resolveDiscussion(db, { id: created.plan.id, discussionID: "nope" });
+    expect(missing.ok).toBe(false);
+  });
+
+  test("marking a step does not touch discussions", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n- [ ] Two\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+
+    const step = setStep(db, { id: created.plan.id, stepID: "s1", status: "done" });
+    if (!step.ok) throw new Error(step.error);
+    expect(listDiscussions(db, created.plan.id)).toHaveLength(1);
+    expect(listDiscussions(db, created.plan.id, "open")).toHaveLength(1);
+  });
+
+  test("listPlans embeds discussions for the card badge", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+
+    const listed = listPlans(db);
+    const found = listed.find((plan) => plan.id === created.plan.id);
+    expect(found?.discussions).toHaveLength(1);
   });
 });

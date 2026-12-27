@@ -128,7 +128,7 @@ async function nativeDb(path: string): Promise<Db> {
 /* Schema DDL (embedded; all idempotent via IF NOT EXISTS)             */
 /* ------------------------------------------------------------------ */
 
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 const BASE_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS plans (
@@ -157,6 +157,20 @@ const BASE_SCHEMA = [
     PRIMARY KEY (plan_id, position)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_plan_steps_plan ON plan_steps(plan_id, position)`,
+  // v16 — open discussions recorded against a plan while it executes; they
+  // survive compaction and agent switches. Provenance: the session and step
+  // where the discussion arose. `status` is `open` | `resolved`.
+  `CREATE TABLE IF NOT EXISTS plan_discussions (
+    id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    status TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    step_id TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_plan_discussions_plan ON plan_discussions(plan_id, created_at)`,
   // v3 — work items (US-01): a work item belongs to the user's PRODUCT,
   // which groups N repositories. `work_items.product_id` is ours, NOT the
   // OpenCode project id stored in `plans.project_id`.
@@ -588,7 +602,26 @@ export type StepRow = {
   status: StepStatus;
 };
 
-export type Plan = PlanRow & { steps: StepRow[]; /** Files/globs the plan touches (F4). */ touches?: string[] };
+export type DiscussionStatus = "open" | "resolved";
+
+export type DiscussionRow = {
+  id: string;
+  plan_id: string;
+  text: string;
+  status: DiscussionStatus;
+  session_id: string;
+  step_id: string | null;
+  created_at: string;
+  resolved_at: string | null;
+};
+
+export type Plan = PlanRow & {
+  steps: StepRow[];
+  /** Discussions recorded against the plan (v16); `open` ones survive compaction. */
+  discussions?: DiscussionRow[];
+  /** Files/globs the plan touches (F4). */
+  touches?: string[];
+};
 
 export type ParsedStep = { text: string; status: StepStatus };
 
@@ -737,6 +770,27 @@ function stepsForPlans(db: Db, ids: readonly string[]): Map<string, StepRow[]> {
   return result;
 }
 
+/** Discussions per plan (oldest first), batched like `stepsForPlans`. */
+function discussionsForPlans(db: Db, ids: readonly string[]): Map<string, DiscussionRow[]> {
+  const result = new Map<string, DiscussionRow[]>();
+  if (ids.length === 0) return result;
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT id, plan_id, text, status, session_id, step_id, created_at, resolved_at
+       FROM plan_discussions
+       WHERE plan_id IN (${placeholders})
+       ORDER BY plan_id, created_at ASC`,
+    )
+    .all(...ids) as DiscussionRow[];
+  for (const row of rows) {
+    const list = result.get(row.plan_id);
+    if (list) list.push(row);
+    else result.set(row.plan_id, [row]);
+  }
+  return result;
+}
+
 export type ListOptions = {
   projectID?: string | undefined;
   /** Canonical directory of the project; paired with `projectID` to match a
@@ -790,7 +844,15 @@ export function listPlans(db: Db, opts: ListOptions = {}): Plan[] {
     db,
     rows.map((row) => row.id),
   );
-  return rows.map((row) => ({ ...row, steps: steps.get(row.id) ?? [] }));
+  const discussions = discussionsForPlans(
+    db,
+    rows.map((row) => row.id),
+  );
+  return rows.map((row) => ({
+    ...row,
+    steps: steps.get(row.id) ?? [],
+    discussions: discussions.get(row.id) ?? [],
+  }));
 }
 
 /** Total rows a `listPlans` call with the same filters would page through. */
@@ -805,7 +867,12 @@ export function countPlans(db: Db, opts: ListOptions = {}): number {
 export function getPlan(db: Db, id: string): Plan | undefined {
   const row = db.prepare("SELECT * FROM plans WHERE id = ?").get(id) as PlanRow | undefined;
   if (!row) return undefined;
-  return { ...row, steps: stepsForPlans(db, [id]).get(id) ?? [], touches: planTouches(db, id) };
+  return {
+    ...row,
+    steps: stepsForPlans(db, [id]).get(id) ?? [],
+    discussions: discussionsForPlans(db, [id]).get(id) ?? [],
+    touches: planTouches(db, id),
+  };
 }
 
 export function getPlanByWorkItem(db: Db, workItemID: string): Plan | undefined {
@@ -814,6 +881,7 @@ export function getPlanByWorkItem(db: Db, workItemID: string): Plan | undefined 
   return {
     ...row,
     steps: stepsForPlans(db, [row.id]).get(row.id) ?? [],
+    discussions: discussionsForPlans(db, [row.id]).get(row.id) ?? [],
     touches: planTouches(db, row.id),
   };
 }
@@ -1342,6 +1410,99 @@ export function setStep(db: Db, input: SetStepInput): SaveOk | WriteError {
   return { ok: true, plan: updated };
 }
 
+/* ------------------------------------------------------------------ */
+/* Discussions (v16)                                                    */
+/* ------------------------------------------------------------------ */
+
+export type AddDiscussionInput = {
+  /** The plan id the discussion belongs to. */
+  id: string;
+  text: string;
+  /** Provenance: the session where the discussion arose. */
+  sessionID: string;
+  /** Provenance: the step it arose on, when known. */
+  stepID?: string | undefined;
+};
+
+export type ResolveDiscussionInput = {
+  /** The plan id. */
+  id: string;
+  discussionID: string;
+};
+
+/** The plan's discussions, oldest first; `status` filters open/resolved. */
+export function listDiscussions(db: Db, planID: string, status?: DiscussionStatus): DiscussionRow[] {
+  const clauses = ["plan_id = ?"];
+  const params: unknown[] = [planID];
+  if (status) {
+    clauses.push("status = ?");
+    params.push(status);
+  }
+  return db
+    .prepare(
+      `SELECT id, plan_id, text, status, session_id, step_id, created_at, resolved_at
+       FROM plan_discussions WHERE ${clauses.join(" AND ")} ORDER BY created_at ASC`,
+    )
+    .all(...params) as DiscussionRow[];
+}
+
+/**
+ * Records an open discussion against a plan. It does not touch the body, steps
+ * or the plan status: a discussion is a structured note that survives
+ * compaction and agent switches. Returns the plan (with its discussions).
+ */
+export function addDiscussion(db: Db, input: AddDiscussionInput): SaveOk | WriteError {
+  const plan = getPlan(db, input.id);
+  if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  const text = input.text.trim();
+  if (!text) return { ok: false, error: "a discussão não pode ser vazia" };
+  const now = nowTimestamp();
+  try {
+    transaction(db, () => {
+      db.prepare(
+        `INSERT INTO plan_discussions (id, plan_id, text, status, session_id, step_id, created_at, resolved_at)
+         VALUES (?, ?, ?, 'open', ?, ?, ?, NULL)`,
+      ).run(crypto.randomUUID(), plan.id, text, input.sessionID, input.stepID ?? null, now);
+      db.prepare("UPDATE plans SET updated_at = ? WHERE id = ?").run(now, plan.id);
+    });
+  } catch (error) {
+    return { ok: false, error: reason(error) };
+  }
+  const updated = getPlan(db, plan.id);
+  if (!updated) return { ok: false, error: "discussão registrada, mas o plano não pôde ser lido de volta" };
+  return { ok: true, plan: updated };
+}
+
+/**
+ * Marks a discussion resolved. Idempotent: resolving an already-resolved
+ * discussion is a no-op that returns the plan. Unknown discussion → error.
+ */
+export function resolveDiscussion(db: Db, input: ResolveDiscussionInput): SaveOk | WriteError {
+  const plan = getPlan(db, input.id);
+  if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  const existing = db
+    .prepare("SELECT id, status FROM plan_discussions WHERE id = ? AND plan_id = ?")
+    .get(input.discussionID, plan.id) as { id?: string; status?: string } | undefined;
+  if (!existing) return { ok: false, error: `discussão não encontrada: ${input.discussionID}` };
+  if (existing.status === "open") {
+    const now = nowTimestamp();
+    try {
+      transaction(db, () => {
+        db.prepare("UPDATE plan_discussions SET status = 'resolved', resolved_at = ? WHERE id = ?").run(
+          now,
+          input.discussionID,
+        );
+        db.prepare("UPDATE plans SET updated_at = ? WHERE id = ?").run(now, plan.id);
+      });
+    } catch (error) {
+      return { ok: false, error: reason(error) };
+    }
+  }
+  const updated = getPlan(db, plan.id);
+  if (!updated) return { ok: false, error: "discussão atualizada, mas o plano não pôde ser lido de volta" };
+  return { ok: true, plan: updated };
+}
+
 export function deletePlan(db: Db, id: string): DeleteOk | WriteError {
   const plan = getPlan(db, id);
   if (!plan) return { ok: false, error: `plano não encontrado: ${id}` };
@@ -1372,7 +1533,9 @@ export function planProgress(plan: Pick<Plan, "steps">): { done: number; doing: 
 export function renderPlanSummary(plan: Plan): string {
   const { done, doing, total } = planProgress(plan);
   const progress = doing > 0 ? `${done}/${total}, ${doing} doing` : `${done}/${total}`;
-  return `- [${plan.status}] ${plan.title} (${progress}) id=${plan.id} updated=${plan.updated_at}`;
+  const open = (plan.discussions ?? []).filter((discussion) => discussion.status === "open").length;
+  const badge = open > 0 ? ` · ${open} discussão${open > 1 ? "ões" : ""} aberta${open > 1 ? "s" : ""}` : "";
+  return `- [${plan.status}] ${plan.title} (${progress}) id=${plan.id} updated=${plan.updated_at}${badge}`;
 }
 
 export function renderPlanFull(plan: Plan): string {
@@ -1400,6 +1563,17 @@ export function renderPlanFull(plan: Plan): string {
   lines.push("", body);
   if (plan.steps.length > 0) {
     lines.push("", "Legenda: [x] done · [~] doing · [ ] todo");
+  }
+  // Open discussions are the point of the section; resolved ones stay in the
+  // GUI (collapsed) and are never re-surfaced to the agent here.
+  const openDiscussions = (plan.discussions ?? []).filter((discussion) => discussion.status === "open");
+  if (openDiscussions.length > 0) {
+    lines.push("", "Discussões abertas:");
+    for (const discussion of openDiscussions) {
+      const where = discussion.step_id ? ` [passo ${discussion.step_id}]` : "";
+      lines.push(`- (${discussion.id})${where} ${discussion.text}`);
+    }
+    lines.push("Resolva com plans.resolveDiscussion (id + discussionID).");
   }
   return lines.join("\n");
 }
