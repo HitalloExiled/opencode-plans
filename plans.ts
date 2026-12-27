@@ -14,6 +14,7 @@ import { Plugin } from "@opencode/plugin";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { z } from "zod";
 import {
+  addDiscussion,
   deletePlan,
   doctorInfo,
   getPlan,
@@ -24,10 +25,12 @@ import {
   renderPlanFull,
   renderPlanSummary,
   requireStore,
+  resolveDiscussion,
   savePlan,
   setPlanStatus,
   setPlanWorkItem,
   setStep,
+  type Plan,
   type PlanStatus,
 } from "./src/server/store.js";
 import { emitPlanChange } from "./src/server/plan-events.js";
@@ -45,6 +48,16 @@ export const PLANS_NAMESPACE = {
 
 function fail(error: string): ToolResult {
   return { content: `❌ ${error}`, metadata: { rejected: true } };
+}
+
+/**
+ * The completion guard: a plan concluded (status `done`) with open discussions
+ * warns but never blocks — the summary badge keeps them visible either way.
+ */
+function openDiscussionWarning(plan: Plan): string | undefined {
+  const open = (plan.discussions ?? []).filter((discussion) => discussion.status === "open").length;
+  if (open === 0) return undefined;
+  return `⚠ Plano concluído com ${open} discussão${open > 1 ? "ões" : ""} aberta${open > 1 ? "s" : ""}; resolva com plans.resolveDiscussion (id + discussionID).`;
 }
 
 const STATUS = z.enum(["active", "running", "done", "archived", "superseded"]);
@@ -120,6 +133,17 @@ const progressInput = z.object({
 const statusInput = z.object({
   id: z.string().min(1).describe("Plan id."),
   value: STATUS.describe("New plan lifecycle status."),
+});
+
+const addDiscussionInput = z.object({
+  id: z.string().min(1).describe("Plan id."),
+  text: z.string().min(1).describe("Open discussion text."),
+  stepID: z.string().optional().describe("Step where it arose (s1…)."),
+});
+
+const resolveDiscussionInput = z.object({
+  id: z.string().min(1).describe("Plan id."),
+  discussionID: z.string().min(1).describe("Discussion id from plans.get."),
 });
 
 const doctorInput = z.object({});
@@ -301,11 +325,13 @@ export function progressTool(ctx: Ctx) {
         emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
         // A plan can finish here: manual executions queue a merge to drain.
         wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);
+        const lines = [`Plano atualizado: ${result.plan.title}`, renderPlanSummary(result.plan)];
+        // Completion guard: the last step can auto-finish the plan; done with
+        // open discussions warns, never blocks.
+        const warning = result.plan.status === "done" ? openDiscussionWarning(result.plan) : undefined;
+        if (warning) lines.push(warning);
         return {
-          content: [
-            `Plano atualizado: ${result.plan.title}`,
-            renderPlanSummary(result.plan),
-          ].join("\n"),
+          content: lines.join("\n"),
           metadata: {
             planID: result.plan.id,
             status: result.plan.status,
@@ -338,9 +364,85 @@ export function statusTool(ctx: Ctx) {
         emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
         // A plan can finish here: manual executions queue a merge to drain.
         wakeManualMergeSoon(ctx, store.db, result.plan.project_directory);
+        const lines = [`Plano atualizado: ${result.plan.title}`, renderPlanSummary(result.plan)];
+        // Completion guard: done with open discussions warns, never blocks.
+        const warning = result.plan.status === "done" ? openDiscussionWarning(result.plan) : undefined;
+        if (warning) lines.push(warning);
+        return {
+          content: lines.join("\n"),
+          metadata: {
+            planID: result.plan.id,
+            status: result.plan.status,
+            steps: result.plan.steps.length,
+          },
+        };
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}
+
+export function addDiscussionTool(ctx: Ctx) {
+  return {
+    name: "addDiscussion",
+    description:
+      "Record an open discussion against the plan (survives compaction and agent switches). Does not touch steps.",
+    input: addDiscussionInput,
+    async execute(input: z.infer<typeof addDiscussionInput>, toolCtx: ToolContext): Promise<ToolResult> {
+      try {
+        const store = await requireStore();
+        const plan = getPlan(store.db, input.id);
+        if (!plan) return fail(`plano não encontrado: ${input.id}`);
+        if (plan.session_id !== String(toolCtx.sessionID)) {
+          return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
+        }
+        const result = addDiscussion(store.db, {
+          id: input.id,
+          text: input.text,
+          sessionID: String(toolCtx.sessionID),
+          stepID: input.stepID,
+        });
+        if (!result.ok) return fail(result.error);
+        emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
         return {
           content: [
-            `Plano atualizado: ${result.plan.title}`,
+            `Discussão registrada: ${input.text.trim()}`,
+            renderPlanSummary(result.plan),
+          ].join("\n"),
+          metadata: {
+            planID: result.plan.id,
+            status: result.plan.status,
+            steps: result.plan.steps.length,
+          },
+        };
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}
+
+export function resolveDiscussionTool(ctx: Ctx) {
+  return {
+    name: "resolveDiscussion",
+    description:
+      "Resolve an open discussion (idempotent). Does not touch steps or the plan status.",
+    input: resolveDiscussionInput,
+    async execute(input: z.infer<typeof resolveDiscussionInput>, toolCtx: ToolContext): Promise<ToolResult> {
+      try {
+        const store = await requireStore();
+        const plan = getPlan(store.db, input.id);
+        if (!plan) return fail(`plano não encontrado: ${input.id}`);
+        if (plan.session_id !== String(toolCtx.sessionID)) {
+          return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
+        }
+        const result = resolveDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
+        if (!result.ok) return fail(result.error);
+        emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+        return {
+          content: [
+            `Discussão resolvida: ${input.discussionID}`,
             renderPlanSummary(result.plan),
           ].join("\n"),
           metadata: {
