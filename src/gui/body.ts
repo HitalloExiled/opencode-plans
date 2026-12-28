@@ -1391,7 +1391,10 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       ]),
     );
 
-    return box(
+    // ui.box is an overlay (children stack on top of each other, no direction);
+    // a vertical form needs ui.col (contract UiBoxProps is shared by box/row/col,
+    // so every prop below still applies). Notes #494 — same misuse as the board.
+    return col(
       {
         key: K("editor"),
         pin: { left: 16, top: 16, right: 16, bottom: 16 },
@@ -1417,11 +1420,13 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         ]),
         col({ w: "full", gap: 4 }, [
           text(T("titleLabel"), { size: 12, color: "text-weak" }),
-          field({ key: K("editor-title"), editor: editorTitleEd }),
+          field({ key: K("editor-title"), editor: editorTitleEd, w: "full" }),
         ]),
-        col({ w: "full", gap: 4 }, [
+        // grow: the editor is pinned to the full surface, so the body absorbs
+        // the free vertical space (user feedback: h: 120 was too small).
+        col({ w: "full", grow: 1, gap: 4 }, [
           text(T("bodyLabel"), { size: 12, color: "text-weak" }),
-          field({ key: K("editor-body"), editor: editorBodyEd, placeholder: T("bodyHint"), multiline: true, h: 120 }),
+          field({ key: K("editor-body"), editor: editorBodyEd, placeholder: T("bodyHint"), multiline: true, w: "full", grow: 1 }),
           text(T("bodyHint"), { size: 11, color: "text-weaker" }),
         ]),
         row({ w: "full", gap: 8, align: "center" }, [
