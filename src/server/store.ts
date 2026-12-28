@@ -1503,6 +1503,36 @@ export function resolveDiscussion(db: Db, input: ResolveDiscussionInput): SaveOk
   return { ok: true, plan: updated };
 }
 
+/**
+ * Marks a discussion open again (the mirror of resolveDiscussion): status back
+ * to `open`, resolved_at cleared. Idempotent: reopening an already-open
+ * discussion is a no-op that returns the plan. Unknown discussion → error.
+ */
+export function reopenDiscussion(db: Db, input: ResolveDiscussionInput): SaveOk | WriteError {
+  const plan = getPlan(db, input.id);
+  if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  const existing = db
+    .prepare("SELECT id, status FROM plan_discussions WHERE id = ? AND plan_id = ?")
+    .get(input.discussionID, plan.id) as { id?: string; status?: string } | undefined;
+  if (!existing) return { ok: false, error: `discussão não encontrada: ${input.discussionID}` };
+  if (existing.status === "resolved") {
+    const now = nowTimestamp();
+    try {
+      transaction(db, () => {
+        db.prepare("UPDATE plan_discussions SET status = 'open', resolved_at = NULL WHERE id = ?").run(
+          input.discussionID,
+        );
+        db.prepare("UPDATE plans SET updated_at = ? WHERE id = ?").run(now, plan.id);
+      });
+    } catch (error) {
+      return { ok: false, error: reason(error) };
+    }
+  }
+  const updated = getPlan(db, plan.id);
+  if (!updated) return { ok: false, error: "discussão atualizada, mas o plano não pôde ser lido de volta" };
+  return { ok: true, plan: updated };
+}
+
 export function deletePlan(db: Db, id: string): DeleteOk | WriteError {
   const plan = getPlan(db, id);
   if (!plan) return { ok: false, error: `plano não encontrado: ${id}` };

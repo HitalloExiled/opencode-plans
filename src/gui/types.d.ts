@@ -513,6 +513,7 @@ interface PlansRpcClient {
   setPlanWorkItem(input: SetPlanWorkItemInput): Promise<OpResult>;
   setStep(input: unknown): Promise<PlanResult>;
   resolveDiscussion(input: { id: string; discussionID: string }): Promise<PlanResult>;
+  reopenDiscussion(input: { id: string; discussionID: string }): Promise<PlanResult>;
   remove(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   move(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   setLocale(locale: string): Promise<null>;

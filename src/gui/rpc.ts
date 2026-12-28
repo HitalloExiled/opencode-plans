@@ -66,6 +66,7 @@ export function createRpc(
     setPlanWorkItem: (input) => call("setPlanWorkItem", input) as Promise<OpResult>,
     setStep: (input) => call("setStep", input) as Promise<PlanResult>,
     resolveDiscussion: (input) => call("resolveDiscussion", input) as Promise<PlanResult>,
+    reopenDiscussion: (input) => call("reopenDiscussion", input) as Promise<PlanResult>,
     remove: (input, opts) => call("remove", input, opts) as Promise<PlanResult>,
     move: (input, opts) => call("move", input, opts) as Promise<PlanResult>,
     setLocale: (locale) => call("setLocale", locale) as Promise<null>,

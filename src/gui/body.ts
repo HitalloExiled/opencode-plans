@@ -34,7 +34,7 @@ const STEP_STATUSES: StepStatus[] = ["todo", "doing", "done"];
 // (`plan-pause`); plugin icons need plain rows to resolve.
 const STEP_ICONS: Record<StepStatus, string> = { todo: "stop", doing: "outline-video", done: "check" };
 
-/** Persisted view state: the open plan, search, filters and the body pane height. */
+/** Persisted view state: the open plan, search, filters and the top-stack height. */
 interface ViewStoreValue {
   selectedID?: string | null | undefined;
   query?: string | undefined;
@@ -52,10 +52,16 @@ export const VIEW_INITIAL: ViewStoreValue = Object.freeze({
   scope: "session",
   bodyHeight: DEFAULT_BODY_HEIGHT,
 });
-/** The legacy steps pane clamped at 120; the body pane keeps the same floor. */
+/** The steps pane keeps the legacy floor so the top stack never collapses to nothing. */
 const BODY_HEIGHT_MIN = 120;
 /** The legacy chunked scroll: the list grows 20 rows at a time. */
 const CHUNK_SIZE = 20;
+/** Estimated chars per rendered line (12px proportional font, conservative). */
+const CHARS_PER_LINE = 5.5;
+/** Preview clamp line count for long discussions. */
+const CLAMP_LINES = 3;
+/** Assumed width for the overlay, which has no width API (conservative: wide). */
+const OVERLAY_WIDTH = 1200;
 
 /**
  * Status pill tones. The Tone enum is the four below plus nothing for
@@ -118,7 +124,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   const ctx = bundle.ctx;
   const mode = bundle.mode;
   const modal = mode === "modal";
-  const { I18n, Toast, Dialog, Menu, Store, Sessions, System, Popover, Server } = ctx.services;
+  const { I18n, Toast, Dialog, Menu, Store, Sessions, System, Popover, Server, Layout } = ctx.services;
 
   const T: TFunc = (key, args) => I18n.T(key, args);
   const localeId = () => I18n.Locale().id;
@@ -137,6 +143,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   const selSig = ctx.CreateSignal();
   const editorSig = ctx.CreateSignal();
   const execSig = ctx.CreateSignal();
+  const discSig = ctx.CreateSignal();
 
   let plans: Plan[] = [];
   let total: number | null = null;
@@ -163,6 +170,15 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   const editorTitleEd = ctx.CreateEditor("");
   const editorBodyEd = ctx.CreateEditor("");
   let editorStepEds: Editor[] = [];
+
+  // Discussions: per-id expansion (long text clamps to a preview). The section
+  // header is the only collapse (no nested resolved toggle — user feedback).
+  const expandedDiscussions = new Set<string>();
+  // Detail sections stack (no drag-resize split): the body is open by default,
+  // the discussions section closed (user feedback: discussions cluttered the
+  // top of the detail). Steps stay always visible.
+  let bodyOpen = true;
+  let discussionsOpen = false;
 
   // The detail's work-item link, resolved once per id.
   let planWorkItem: WorkItemLink | null = null;
@@ -191,7 +207,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     if (sid) sessionStore.Set(sid, value);
   }
 
-  /** Restore the persisted screen: open plan, search, filters, pane height. */
+  /** Restore the persisted screen: open plan, search, filters, stack height. */
   function hydrate(): void {
     const value = storeGet() ?? VIEW_INITIAL;
     hydrated = true;
@@ -582,6 +598,26 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       await load(true);
     } catch (cause) {
       showError(T("toast.resolveError"), cause);
+    } finally {
+      saving = false;
+      filterSig.Fire();
+    }
+  }
+
+  /** Reopens one resolved discussion from the detail (mirror of resolve). */
+  async function reopenDiscussion(plan: Plan, discussion: PlanDiscussion): Promise<void> {
+    saving = true;
+    filterSig.Fire();
+    try {
+      const result = await api.reopenDiscussion({ id: plan.id, discussionID: discussion.id });
+      if (!result?.ok) throw new Error(result?.error ?? T("toast.reopenError"));
+      if (result.plan) {
+        detail = result.plan;
+        selSig.Fire();
+      }
+      await load(true);
+    } catch (cause) {
+      showError(T("toast.reopenError"), cause);
     } finally {
       saving = false;
       filterSig.Fire();
@@ -1200,18 +1236,65 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     return { backRow, headRow, meta, progressRow, actions };
   }
 
-  // The body and the steps panes split vertically: the body keeps the
-  // persisted height (the legacy steps pane height, inverted), and the host
-  // owns the divider while it drags. `onResize` persists WITHOUT firing a
+  // Detail: the body and the discussions stack on top (each collapsible —
+  // body open, discussions closed by default, user feedback 2026-12-28), and
+  // the steps sit below in their own pane. The split keeps the drag-resize the
+  // steps pane had before (user feedback: it must not disappear): `size` is
+  // the top stack's height, persisted; `onResize` persists WITHOUT firing a
   // signal — the stale `size` self-heals on the next rebuild.
-  function buildDetailPanes(view: View, plan: Plan): UiNode {
+  function buildDetailSections(view: View, plan: Plan): UiNode {
+    const stackChildren: UiNode[] = [buildBodySection(view, plan)];
+    const discussions = buildDiscussionsSection(view, plan);
+    if (discussions) stackChildren.push(discussions);
+    const topStack = col({ w: "full", grow: 1, gap: 10, scrollY: true }, stackChildren);
+
+    return splitPane(
+      {
+        key: K("detail-split"),
+        w: "full",
+        grow: 1,
+        dir: "vertical",
+        size: bodyHeight,
+        minSize: BODY_HEIGHT_MIN,
+        onResize: view.Handler((event) => {
+          const size = typeof event?.size === "number" ? event.size : null;
+          if (size !== null && size > 0) bodyHeight = size;
+        }),
+      },
+      [topStack, buildStepsSection(view, plan)],
+    );
+  }
+
+  // A collapsible section header: chevron + title on a focusable box that
+  // takes the press (ui.text has no onPress — the same pattern as the step
+  // rows' click-to-copy).
+  function sectionHeader(view: View, name: string, title: string, open: boolean, onToggle: () => void): UiNode {
+    return box(
+      {
+        key: K(`detail-${name}-toggle`),
+        focusable: true,
+        label: title,
+        help: open ? T("section.collapse") : T("section.expand"),
+        onPress: view.Handler(onToggle),
+      },
+      [
+        row({ w: "full", gap: 6, align: "center" }, [
+          icon(open ? "chevron-down" : "chevron-right", { size: 14, color: "text-faint" }),
+          text(title, { size: 12, weight: "semibold", color: "text-base" }),
+        ]),
+      ],
+    );
+  }
+
+  function buildBodySection(view: View, plan: Plan): UiNode {
     const body = bodyWithoutSteps(plan.body);
-
-    const bodyPane = col({ w: "full", grow: 1, gap: 6, scrollY: true }, [
-      body ? text(T("plan"), { size: 12, weight: "semibold", color: "text-base" }) : null,
-      body ? markdown({ source: body, size: 13, selectable: true }) : null,
+    return col({ w: "full", gap: 6 }, [
+      sectionHeader(view, "body", T("plan"), bodyOpen, () => toggleBody()),
+      ...(bodyOpen && body ? [markdown({ source: body, size: 13, selectable: true })] : []),
     ]);
+  }
 
+  function buildStepsSection(view: View, plan: Plan): UiNode {
     const stepRows: UiNode[] =
       plan.steps.length === 0
         ? [text(T("noSteps"), { size: 12, color: "text-muted" })]
@@ -1255,82 +1338,128 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
             ]);
           });
 
-    const stepsPane = col({ w: "full", grow: 1, gap: 6, scrollY: true }, [
+    return col({ w: "full", grow: 1, gap: 6, scrollY: true }, [
       text(T("steps"), { size: 12, weight: "semibold", color: "text-base" }),
       ...stepRows,
     ]);
-
-    return splitPane(
-      {
-        key: K("detail-split"),
-        w: "full",
-        grow: 1,
-        dir: "vertical",
-        size: bodyHeight,
-        minSize: BODY_HEIGHT_MIN,
-        onResize: view.Handler((event) => {
-          const size = typeof event?.size === "number" ? event.size : null;
-          if (size !== null && size > 0) bodyHeight = size;
-        }),
-      },
-      [bodyPane, stepsPane],
-    );
   }
 
-  // The open-discussions section: each open discussion carries a resolve ✓;
-  // resolved ones stay below, collapsed (muted). Nothing when there are none.
-  function buildDiscussions(view: View, plan: Plan): UiNode | null {
+  // The open-discussions section, below the body and collapsed by default
+  // (user feedback: the section cluttered the detail). Inside: each discussion
+  // is a compact card (meta row + clamped text + resolve/reopen text button),
+  // so long notes stop being walls of text. Open ones come first; resolved
+  // ones hide behind a "Resolved (N)" toggle.
+  function buildDiscussionsSection(view: View, plan: Plan): UiNode | null {
     const discussions = plan.discussions ?? [];
     if (discussions.length === 0) return null;
-    const resolved = discussions.filter((discussion) => discussion.status === "resolved");
     return col({ w: "full", gap: 6 }, [
-      text(T("discussions.title"), { size: 12, weight: "semibold", color: "text-base" }),
-      ...openDiscussions(plan).map((discussion) => discussionRow(view, plan, discussion, false)),
-      ...resolved.map((discussion) => discussionRow(view, plan, discussion, true)),
+      sectionHeader(view, "discussions", T("discussions.title"), discussionsOpen, () => toggleDiscussions()),
+      ...(discussionsOpen ? [buildDiscussionList(view, plan)] : []),
     ]);
   }
 
-  function discussionRow(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
-    const step = discussion.stepID
-      ? text(T("discussion.step", { stepID: discussion.stepID }), { size: 11, color: "text-faint", noWrap: true })
-      : null;
-    const content = col({ grow: 1, gap: 2 }, [
+  function buildDiscussionList(view: View, plan: Plan): UiNode {
+    const discussions = plan.discussions ?? [];
+    // No nested collapse inside the section (user feedback: collapse-in-
+    // collapse is bad design) — the section header is the only toggle. Open
+    // cards first, then resolved ones (muted, with Reabrir) below.
+    const open = openDiscussions(plan).map((discussion) => discussionCard(view, plan, discussion, false));
+    const resolved = discussions
+      .filter((discussion) => discussion.status === "resolved")
+      .map((discussion) => discussionCard(view, plan, discussion, true));
+    return col({ w: "full", gap: 6 }, [...open, ...resolved]);
+  }
+
+  // The preview clamp + toggle appear only when the text cannot fit the
+  // clamped lines at the surface width. A fixed char threshold produced
+  // phantom "Show more" buttons on wide surfaces (user feedback 2026-12-28):
+  // the estimate is deliberately conservative (narrow chars-per-line) so the
+  // threshold never undershoots the real capacity — the toggle only appears
+  // when truncation is real. The panel reads its real width; the overlay has
+  // no width API and assumes a wide surface.
+  function clampChars(): number {
+    const width = mode === "panel" ? Layout.SideWidth() : OVERLAY_WIDTH;
+    return Math.floor((width / CHARS_PER_LINE) * CLAMP_LINES);
+  }
+
+  function discussionCard(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
+    const meta = [
+      ...(discussion.stepID ? [T("discussion.step", { stepID: discussion.stepID })] : []),
+      formatDate(discussion.createdAt),
+    ].join(" · ");
+    const expanded = expandedDiscussions.has(discussion.id);
+    const long = discussion.text.length > clampChars();
+    return col({ w: "full", fill: "surface-1", pad: 10, radius: 8, gap: 6, border: "border-weak" }, [
+      row({ w: "full", gap: 6, align: "center" }, [
+        resolved ? icon("check", { size: 12, color: "text-faint" }) : null,
+        text(meta, { size: 11, color: "text-faint", noWrap: true, grow: 1 }),
+        resolved ? (
+          // Text buttons, not icons (user feedback): resolve and reopen read
+          // as actions at a glance.
+          button({
+            key: K(`discussion-reopen-${discussion.id}`),
+            text: T("discussion.reopen"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => void reopenDiscussion(plan, discussion)),
+          })
+        ) : (
+          button({
+            key: K(`discussion-resolve-${discussion.id}`),
+            text: T("discussion.resolveAction"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => void resolveDiscussion(plan, discussion)),
+          })
+        ),
+      ]),
       text(discussion.text, {
         size: 12,
         wrap: true,
-        ...(resolved ? { color: "text-muted" } : { color: "text-base" }),
+        color: resolved ? "text-muted" : "text-base",
+        ...(long && !expanded ? { maxLines: 3 } : {}),
       }),
-      ...(step ? [step] : []),
+      ...(long
+        ? [
+            button({
+              key: K(`discussion-expand-${discussion.id}`),
+              text: expanded ? T("discussion.collapse") : T("discussion.expand"),
+              size: "small",
+              variant: "ghost-muted",
+              onPress: view.Handler(() => toggleDiscussionExpand(discussion.id)),
+            }),
+          ]
+        : []),
     ]);
-    return row({ w: "full", gap: 6, align: "center" }, [
-      resolved ? icon("check", { size: 12, color: "text-faint" }) : null,
-      content,
-      resolved
-        ? text(T("discussion.resolved"), { size: 11, color: "text-faint", noWrap: true })
-        : iconButton({
-            key: K(`discussion-resolve-${discussion.id}`),
-            icon: "check",
-            label: T("discussion.resolve"),
-            help: T("discussion.resolve"),
-            variant: "ghost-muted",
-            size: "small",
-            disabled: saving,
-            onPress: view.Handler(() => void resolveDiscussion(plan, discussion)),
-          }),
-    ]);
+  }
+
+  function toggleDiscussionExpand(id: string): void {
+    if (expandedDiscussions.has(id)) expandedDiscussions.delete(id);
+    else expandedDiscussions.add(id);
+    discSig.Fire();
+  }
+
+  function toggleBody(): void {
+    bodyOpen = !bodyOpen;
+    discSig.Fire();
+  }
+
+  function toggleDiscussions(): void {
+    discussionsOpen = !discussionsOpen;
+    discSig.Fire();
   }
 
   function buildDetail(view: View, plan: Plan): UiNode {
     const parts = buildDetailHead(view, plan);
-    const discussions = buildDiscussions(view, plan);
     return col({ w: "full", h: "full", fill: "bg-base", pad: 12, gap: 10 }, [
       parts.backRow,
       parts.headRow,
       parts.meta,
       parts.progressRow,
       parts.actions,
-      ...(discussions ? [discussions] : []),
-      buildDetailPanes(view, plan),
+      buildDetailSections(view, plan),
     ]);
   }
 
@@ -1338,7 +1467,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   function render(view: View): UiNode {
     // s8: Memo wrap removed — cached node loses pointer-click focus;
     // version stays as a reactive tracking guard only.
-    const version = `${mode}:${localeId()}:${listSig.Version()}:${filterSig.Version()}:${selSig.Version()}:${editorSig.Version()}:${execSig.Version()}`;
+    const version = `${mode}:${localeId()}:${listSig.Version()}:${filterSig.Version()}:${selSig.Version()}:${editorSig.Version()}:${execSig.Version()}:${discSig.Version()}`;
     void version;
     return buildBody(view);
   }

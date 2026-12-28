@@ -31,6 +31,7 @@ import {
   planProgress,
   rehomePlansForSession,
   resolveDiscussion,
+  reopenDiscussion,
   renderPlanFull,
   savePlan,
   schemaVersion,
@@ -996,6 +997,42 @@ describe("plan discussions", () => {
     expect(listDiscussions(db, created.plan.id, "resolved")).toHaveLength(1);
 
     const missing = resolveDiscussion(db, { id: created.plan.id, discussionID: "nope" });
+    expect(missing.ok).toBe(false);
+  });
+
+  test("reopenDiscussion marks it open again and clears resolved_at", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const added = addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+
+    resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    const reopened = reopenDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    if (!reopened.ok) throw new Error(reopened.error);
+
+    expect(listDiscussions(db, created.plan.id, "open")).toHaveLength(1);
+    const all = listDiscussions(db, created.plan.id);
+    expect(all[0]?.status).toBe("open");
+    expect(all[0]?.resolved_at).toBeNull();
+  });
+
+  test("reopenDiscussion is idempotent and rejects unknown ids", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const added = addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+
+    const again = reopenDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    expect(again.ok).toBe(true); // already open: no-op
+    expect(listDiscussions(db, created.plan.id, "open")).toHaveLength(1);
+
+    const missing = reopenDiscussion(db, { id: created.plan.id, discussionID: "nope" });
     expect(missing.ok).toBe(false);
   });
 
