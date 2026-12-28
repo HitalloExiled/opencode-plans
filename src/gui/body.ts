@@ -1383,16 +1383,19 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   }
 
   // Discussions adopt the step-row rhythm (approved mock v2, 2026-12-28):
-  // no card/hairline/count. Top line: faint marker left (step id, or the date
-  // when unattached) + ghost text actions right (justify-between — the
-  // contract's row does not constrain a grown text column, so the actions
-  // live on their own line). Below: 13px text, clamped to the 3-line preview
-  // when long. Resolved = muted text + Reabrir. Same typography and gaps as
-  // the steps pane.
+  // no card/hairline/count. Top line: faint marker left + ghost text actions
+  // right (justify-between — the contract's row does not constrain a grown
+  // text column, so the actions live on their own line). Below: 13px text,
+  // clamped to the 3-line preview when long. Resolved = muted text + Reabrir.
+  // Same typography and gaps as the steps pane.
   function discussionCard(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
     const expanded = expandedDiscussions.has(discussion.id);
     const long = discussion.text.length > clampChars();
-    const marker = discussion.stepID ?? formatDate(discussion.createdAt);
+    // The date is always the marker — a discussion is not necessarily
+    // step-scoped (user feedback 2026-12-28); the step, when attached, rides
+    // along as a faint suffix instead of being the identity.
+    const date = formatDate(discussion.createdAt);
+    const marker = discussion.stepID ? `${date} · ${discussion.stepID}` : date;
     return col({ w: "full", gap: 4 }, [
       row({ w: "full", justify: "between", align: "center" }, [
         text(marker, { size: 11, color: "text-faint", noWrap: true }),

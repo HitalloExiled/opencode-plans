@@ -21,7 +21,6 @@
   "discussion.expand": "Show more",
   "discussion.reopen": "Reopen",
   "discussion.resolveAction": "Resolve",
-  "discussion.step": "step {{stepID}}",
   "discussions.title": "Discussions",
   "editPlan": "Edit plan",
   "editor.stepsRequired": "Add at least one step",
