@@ -1316,7 +1316,10 @@ export function createWorkBody(bundle: WorkBodyBundle): WorkBody {
         }),
       );
     }
-    return box({ w: "full", pad: 10, radius: 6, fill: "status-danger-bg", border: "status-danger" }, children);
+    // ui.box is an overlay (children stack on top of each other, no direction);
+    // the message + optional retry button form a vertical banner -> ui.col.
+    // Notes #494 — same misuse as the board and the new-plan editor.
+    return col({ w: "full", pad: 10, radius: 6, fill: "status-danger-bg", border: "status-danger" }, children);
   }
 
   function loadingRow(label: string): UiNode {
