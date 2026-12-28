@@ -1366,9 +1366,16 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     // grouping (user feedback 2026-12-28): the step rides as a suffix beside
     // the timestamp instead of a group header.
     const open = openDiscussions(plan).map((discussion) => discussionCard(view, plan, discussion, false));
-    const resolved = discussions
-      .filter((discussion) => discussion.status === "resolved")
-      .map((discussion) => discussionCard(view, plan, discussion, true));
+    const resolvedDiscussions = discussions.filter((discussion) => discussion.status === "resolved");
+    // Static divider label, not a toggle (no nested collapse): at a glance
+    // the boundary between open and resolved rows (user feedback 2026-12-28:
+    // without it the two read as one list).
+    const resolved = resolvedDiscussions.length
+      ? [
+          text(T("discussion.resolvedGroup"), { size: 11, color: "text-faint", noWrap: true }),
+          ...resolvedDiscussions.map((discussion) => discussionCard(view, plan, discussion, true)),
+        ]
+      : [];
     return col({ w: "full", gap: 6 }, [...open, ...resolved]);
   }
 
