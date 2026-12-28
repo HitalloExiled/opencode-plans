@@ -59,7 +59,7 @@ const CHUNK_SIZE = 20;
 /** Estimated chars per rendered line (12px proportional font, conservative). */
 const CHARS_PER_LINE = 5.5;
 /** Preview clamp line count for long discussions. */
-const CLAMP_LINES = 3;
+const CLAMP_LINES = 2;
 /** Assumed width for the overlay, which has no width API (conservative: wide). */
 const OVERLAY_WIDTH = 1200;
 
@@ -1390,7 +1390,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   // no card/hairline/count. Top line: faint marker left + ghost text actions
   // right (justify-between — the contract's row does not constrain a grown
   // text column, so the actions live on their own line). Below: 13px text,
-  // clamped to the 3-line preview when long. Resolved = muted text + Reabrir.
+  // clamped to the 2-line preview when long. Resolved = muted text + Reabrir.
   // Same typography and gaps as the steps pane.
   function discussionCard(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
     const expanded = expandedDiscussions.has(discussion.id);
@@ -1444,7 +1444,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         size: 13,
         wrap: true,
         color: resolved ? "text-muted" : "text-base",
-        ...(long && !expanded ? { maxLines: 3 } : {}),
+        ...(long && !expanded ? { maxLines: CLAMP_LINES } : {}),
       }),
     ]);
   }
