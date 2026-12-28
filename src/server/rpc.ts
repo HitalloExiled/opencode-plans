@@ -71,6 +71,7 @@ import {
   updateProduct as updateProductRow,
   requireStore,
   resolveDiscussion,
+  reopenDiscussion,
   resolveProduct,
   savePlan,
   schemaVersion,
@@ -443,6 +444,14 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
     resolveDiscussion: async (input) => {
       const store = await requireStore();
       const result = resolveDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
+      if (!result.ok) return fromWrite(result);
+      emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+      return fromWrite(result);
+    },
+
+    reopenDiscussion: async (input) => {
+      const store = await requireStore();
+      const result = reopenDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
       return fromWrite(result);

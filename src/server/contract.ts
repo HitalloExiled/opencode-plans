@@ -955,6 +955,10 @@ export const PlansRpc = Rpc.define({
       input: Schema.toStandardSchemaV1(resolveDiscussionInputSchema),
       output: Schema.toStandardSchemaV1(planResultSchema),
     },
+    reopenDiscussion: {
+      input: Schema.toStandardSchemaV1(resolveDiscussionInputSchema),
+      output: Schema.toStandardSchemaV1(planResultSchema),
+    },
     remove: {
       input: Schema.toStandardSchemaV1(removeInputSchema),
       output: Schema.toStandardSchemaV1(planResultSchema),
