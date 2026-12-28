@@ -1365,17 +1365,12 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     // rows first, then resolved ones (muted, with Reabrir) below. No step
     // grouping (user feedback 2026-12-28): the step rides as a suffix beside
     // the timestamp instead of a group header.
+    // Open rows first, resolved after (user feedback 2026-12-28); resolved
+    // rows carry the status tag beside the timestamp instead of a divider.
     const open = openDiscussions(plan).map((discussion) => discussionCard(view, plan, discussion, false));
-    const resolvedDiscussions = discussions.filter((discussion) => discussion.status === "resolved");
-    // Static divider label, not a toggle (no nested collapse): at a glance
-    // the boundary between open and resolved rows (user feedback 2026-12-28:
-    // without it the two read as one list).
-    const resolved = resolvedDiscussions.length
-      ? [
-          text(T("discussion.resolvedGroup"), { size: 11, color: "text-faint", noWrap: true }),
-          ...resolvedDiscussions.map((discussion) => discussionCard(view, plan, discussion, true)),
-        ]
-      : [];
+    const resolved = discussions
+      .filter((discussion) => discussion.status === "resolved")
+      .map((discussion) => discussionCard(view, plan, discussion, true));
     return col({ w: "full", gap: 6 }, [...open, ...resolved]);
   }
 
@@ -1402,10 +1397,13 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const long = discussion.text.length > clampChars();
     // The date is always the marker — a discussion is not necessarily
     // step-scoped (user feedback 2026-12-28); the step, when attached, rides
-    // along as a suffix beside the timestamp (user preferred this over
-    // grouped headers, 2026-12-28).
-    const date = formatDate(discussion.createdAt);
-    const marker = discussion.stepID ? `${date} · ${discussion.stepID}` : date;
+    // along as a suffix beside the timestamp, and resolved rows carry a
+    // "Resolved" tag beside it (user feedback 2026-12-28: the status must
+    // read at a glance per row, not as a divider label).
+    const parts = [formatDate(discussion.createdAt)];
+    if (discussion.stepID) parts.push(discussion.stepID);
+    if (resolved) parts.push(T("discussion.resolved"));
+    const marker = parts.join(" · ");
     return col({ w: "full", gap: 4 }, [
       row({ w: "full", justify: "between", align: "center" }, [
         text(marker, { size: 11, color: "text-faint", noWrap: true }),
