@@ -1346,9 +1346,9 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
 
   // The open-discussions section, below the body and collapsed by default
   // (user feedback: the section cluttered the detail). Inside: each discussion
-  // is a compact card (meta row + clamped text + resolve/reopen text button),
-  // so long notes stop being walls of text. Open ones come first; resolved
-  // ones hide behind a "Resolved (N)" toggle.
+  // is a step-row line (faint id + 13px text + ghost action), matching the
+  // steps pane's rhythm (approved mock v2, 2026-12-28). Open rows first,
+  // resolved ones muted below.
   function buildDiscussionsSection(view: View, plan: Plan): UiNode | null {
     const discussions = plan.discussions ?? [];
     if (discussions.length === 0) return null;
@@ -1362,7 +1362,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const discussions = plan.discussions ?? [];
     // No nested collapse inside the section (user feedback: collapse-in-
     // collapse is bad design) — the section header is the only toggle. Open
-    // cards first, then resolved ones (muted, with Reabrir) below.
+    // rows first, then resolved ones (muted, with Reabrir) below.
     const open = openDiscussions(plan).map((discussion) => discussionCard(view, plan, discussion, false));
     const resolved = discussions
       .filter((discussion) => discussion.status === "resolved")
@@ -1382,56 +1382,59 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     return Math.floor((width / CHARS_PER_LINE) * CLAMP_LINES);
   }
 
+  // Discussions adopt the step-row rhythm (approved mock v2, 2026-12-28):
+  // no card/hairline/count. Top line: faint marker left (step id, or the date
+  // when unattached) + ghost text actions right (justify-between — the
+  // contract's row does not constrain a grown text column, so the actions
+  // live on their own line). Below: 13px text, clamped to the 3-line preview
+  // when long. Resolved = muted text + Reabrir. Same typography and gaps as
+  // the steps pane.
   function discussionCard(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
-    const meta = [
-      ...(discussion.stepID ? [T("discussion.step", { stepID: discussion.stepID })] : []),
-      formatDate(discussion.createdAt),
-    ].join(" · ");
     const expanded = expandedDiscussions.has(discussion.id);
     const long = discussion.text.length > clampChars();
-    return col({ w: "full", fill: "surface-1", pad: 10, radius: 8, gap: 6, border: "border-weak" }, [
-      row({ w: "full", gap: 6, align: "center" }, [
-        resolved ? icon("check", { size: 12, color: "text-faint" }) : null,
-        text(meta, { size: 11, color: "text-faint", noWrap: true, grow: 1 }),
-        resolved ? (
-          // Text buttons, not icons (user feedback): resolve and reopen read
-          // as actions at a glance.
-          button({
-            key: K(`discussion-reopen-${discussion.id}`),
-            text: T("discussion.reopen"),
-            size: "small",
-            variant: "ghost-muted",
-            disabled: saving,
-            onPress: view.Handler(() => void reopenDiscussion(plan, discussion)),
-          })
-        ) : (
-          button({
-            key: K(`discussion-resolve-${discussion.id}`),
-            text: T("discussion.resolveAction"),
-            size: "small",
-            variant: "ghost-muted",
-            disabled: saving,
-            onPress: view.Handler(() => void resolveDiscussion(plan, discussion)),
-          })
-        ),
+    const marker = discussion.stepID ?? formatDate(discussion.createdAt);
+    return col({ w: "full", gap: 4 }, [
+      row({ w: "full", justify: "between", align: "center" }, [
+        text(marker, { size: 11, color: "text-faint", noWrap: true }),
+        row({ gap: 4 }, [
+          resolved
+            ? // Text buttons, not icons (user feedback): resolve and reopen read
+              // as actions at a glance.
+              button({
+                key: K(`discussion-reopen-${discussion.id}`),
+                text: T("discussion.reopen"),
+                size: "small",
+                variant: "ghost-muted",
+                disabled: saving,
+                onPress: view.Handler(() => void reopenDiscussion(plan, discussion)),
+              })
+            : button({
+                key: K(`discussion-resolve-${discussion.id}`),
+                text: T("discussion.resolveAction"),
+                size: "small",
+                variant: "ghost-muted",
+                disabled: saving,
+                onPress: view.Handler(() => void resolveDiscussion(plan, discussion)),
+              }),
+          ...(long
+            ? [
+                button({
+                  key: K(`discussion-expand-${discussion.id}`),
+                  text: expanded ? T("discussion.collapse") : T("discussion.expand"),
+                  size: "small",
+                  variant: "ghost-muted",
+                  onPress: view.Handler(() => toggleDiscussionExpand(discussion.id)),
+                }),
+              ]
+            : []),
+        ]),
       ]),
       text(discussion.text, {
-        size: 12,
+        size: 13,
         wrap: true,
         color: resolved ? "text-muted" : "text-base",
         ...(long && !expanded ? { maxLines: 3 } : {}),
       }),
-      ...(long
-        ? [
-            button({
-              key: K(`discussion-expand-${discussion.id}`),
-              text: expanded ? T("discussion.collapse") : T("discussion.expand"),
-              size: "small",
-              variant: "ghost-muted",
-              onPress: view.Handler(() => toggleDiscussionExpand(discussion.id)),
-            }),
-          ]
-        : []),
     ]);
   }
 
