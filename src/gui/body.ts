@@ -1362,29 +1362,14 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const discussions = plan.discussions ?? [];
     // No nested collapse inside the section (user feedback: collapse-in-
     // collapse is bad design) — the section header is the only toggle. Open
-    // rows first, then resolved ones (muted, with Reabrir) below. Step-scoped
-    // discussions are grouped under one faint step header (user feedback
-    // 2026-12-28: the repeated per-row badge is noise); unattached ones
-    // render as plain rows.
-    const groups: { stepID: string | null; items: PlanDiscussion[] }[] = [];
-    for (const discussion of openDiscussions(plan)) {
-      const key = discussion.stepID ?? null;
-      let group = groups.find((candidate) => candidate.stepID === key);
-      if (!group) {
-        group = { stepID: key, items: [] };
-        groups.push(group);
-      }
-      group.items.push(discussion);
-    }
-    const rows: UiNode[] = [];
-    for (const group of groups) {
-      if (group.stepID) rows.push(text(group.stepID, { size: 11, color: "text-faint", noWrap: true }));
-      rows.push(...group.items.map((discussion) => discussionCard(view, plan, discussion, false)));
-    }
+    // rows first, then resolved ones (muted, with Reabrir) below. No step
+    // grouping (user feedback 2026-12-28): the step rides as a suffix beside
+    // the timestamp instead of a group header.
+    const open = openDiscussions(plan).map((discussion) => discussionCard(view, plan, discussion, false));
     const resolved = discussions
       .filter((discussion) => discussion.status === "resolved")
       .map((discussion) => discussionCard(view, plan, discussion, true));
-    return col({ w: "full", gap: 6 }, [...rows, ...resolved]);
+    return col({ w: "full", gap: 6 }, [...open, ...resolved]);
   }
 
   // The preview clamp + toggle appear only when the text cannot fit the
@@ -1409,9 +1394,11 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const expanded = expandedDiscussions.has(discussion.id);
     const long = discussion.text.length > clampChars();
     // The date is always the marker — a discussion is not necessarily
-    // step-scoped (user feedback 2026-12-28); the step lives in the group
-    // header above the rows, never repeated per row.
-    const marker = formatDate(discussion.createdAt);
+    // step-scoped (user feedback 2026-12-28); the step, when attached, rides
+    // along as a suffix beside the timestamp (user preferred this over
+    // grouped headers, 2026-12-28).
+    const date = formatDate(discussion.createdAt);
+    const marker = discussion.stepID ? `${date} · ${discussion.stepID}` : date;
     return col({ w: "full", gap: 4 }, [
       row({ w: "full", justify: "between", align: "center" }, [
         text(marker, { size: 11, color: "text-faint", noWrap: true }),
