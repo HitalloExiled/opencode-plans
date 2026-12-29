@@ -18,7 +18,7 @@
   "discussion.badge.one": "{{count}} discussion",
   "discussion.badge.other": "{{count}} discussions",
   "discussion.cancel": "Cancel",
-  "discussion.closingTag": "Closing",
+  "discussion.closingTag": "Closed",
   "discussion.collapse": "Show less",
   "discussion.commentPlaceholder": "What was agreed, done or dropped…",
   "discussion.expand": "Show more",

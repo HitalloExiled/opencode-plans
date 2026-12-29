@@ -271,7 +271,7 @@ test/                    bun tests
   the plan's session with a synthetic message — the same convention as the
   other plan updates (`notifications.ts` keys, localized excerpt ~80 chars).
   The closing comment (the thread's last, always the closing one) is
-  **highlighted** in the GUI: success-tone tag ("Fechamento"/"Closing") +
+  **highlighted** in the GUI: success-tone tag ("Fechado"/"Closed") +
   full-contrast medium text inside a resolved thread (user request
   2026-12-29).
   `plans.status` `done` with open discussions **warns** (never blocks); the
