@@ -1585,6 +1585,11 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const marker = parts.join(" · ");
     const comments = discussion.comments ?? [];
     const active = composer?.discussionID === discussion.id ? composer : null;
+    // The closing comment: the thread's LAST comment is always the closing one
+    // (re-resolving updates it), so on resolved threads it is the highlight
+    // target — the user asked to make the comment that resolved stand out
+    // (2026-12-29).
+    const closingID = resolved && comments.length > 0 ? comments[comments.length - 1]!.id : null;
 
     const rootButtons: UiNode[] = resolved
       ? [
@@ -1657,7 +1662,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       ]),
       // The composer answering the ROOT (resolve, or a root-level reply).
       ...(active && active.replyTo === null ? [composerBlock(view, plan, discussion, active)] : []),
-      ...threadRows(view, plan, discussion, comments, resolved, active),
+      ...threadRows(view, plan, discussion, comments, resolved, active, closingID),
     ]);
   }
 
@@ -1675,6 +1680,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     comments: readonly PlanDiscussionComment[],
     resolved: boolean,
     active: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null,
+    closingID: string | null,
   ): UiNode[] {
     const byId = new Set(comments.map((comment) => comment.id));
     const kids = new Map<string | null, PlanDiscussionComment[]>();
@@ -1687,7 +1693,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const rows: UiNode[] = [];
     const walk = (parent: string | null, depth: number): void => {
       for (const comment of kids.get(parent) ?? []) {
-        rows.push(commentRow(view, plan, discussion, comment, resolved, depth, active));
+        rows.push(commentRow(view, plan, discussion, comment, resolved, depth, active, comment.id === closingID));
         walk(comment.id, depth + 1);
       }
     };
@@ -1703,12 +1709,19 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     resolved: boolean,
     depth: number,
     active: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null,
+    isClosing: boolean,
   ): UiNode {
     const role = comment.role === "agent" ? T("discussion.roleAgent") : T("discussion.roleUser");
     const marker = `${role} · ${formatDate(comment.createdAt)}`;
     const children: UiNode[] = [
       row({ w: "full", justify: "between", align: "center" }, [
-        text(marker, { size: 11, color: "text-faint", noWrap: true }),
+        row({ gap: 6, align: "center" }, [
+          text(marker, { size: 11, color: "text-faint", noWrap: true }),
+          // The comment that resolved the thread wears the success tag
+          // (success = concluded/verified, the semantic map) — the highlight
+          // the user asked for (2026-12-29).
+          ...(isClosing ? [pill({ text: T("discussion.closingTag"), tone: "success" })] : []),
+        ]),
         ...(resolved || hoveredID !== comment.id
           ? []
           : [
@@ -1724,7 +1737,14 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
               }),
             ]),
       ]),
-      text(comment.text, { size: 13, wrap: true, color: resolved ? "text-muted" : "text-base" }),
+      text(comment.text, {
+        size: 13,
+        wrap: true,
+        // The closing comment keeps full contrast (not muted) and medium
+        // weight: the highlight reads at a glance inside a resolved thread.
+        color: resolved && !isClosing ? "text-muted" : "text-base",
+        ...(isClosing ? { weight: "medium" } : {}),
+      }),
     ];
     // The composer answering THIS comment.
     if (active && active.mode === "comment" && active.replyTo === comment.id) {
