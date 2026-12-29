@@ -104,6 +104,7 @@
   "server.fallback": "servidor",
   "serverSelect.label": "Servidor",
   "session": "Sessão",
+  "sidebar.help": "Abre os produtos e os planos",
   "status.active": "Ativo",
   "status.archived": "Arquivado",
   "status.done": "Concluído",
