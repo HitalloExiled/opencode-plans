@@ -37,6 +37,7 @@ describe("plans tool registration", () => {
       "status",
       "link",
       "addDiscussion",
+      "comment",
       "resolveDiscussion",
     ]);
     expect(pinned("product")).toEqual(["list", "get", "create"]);

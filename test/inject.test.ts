@@ -23,6 +23,7 @@ import type { DiscussionRow, Plan, StepRow, StepStatus, WorkItemRow } from "../s
 import {
   PLANS_NAMESPACE,
   addDiscussionTool,
+  commentTool,
   deleteTool,
   doctorTool,
   getTool,
@@ -328,6 +329,30 @@ describe("renderPlanContext", () => {
     expect(text).toContain("plans.resolveDiscussion");
   });
 
+  test("the tail stays root-only: thread comments never ride the prefix", () => {
+    const plan = planWith([step("s1", "one", "doing", 0)]);
+    plan.discussions = [
+      {
+        ...discussion("d1", "Should this use a worktree?", "open", "s1"),
+        comments: [
+          {
+            id: "c1",
+            discussion_id: "d1",
+            role: "agent" as const,
+            session_id: "ses_2",
+            text: "yes, via worktree",
+            created_at: "2026-01-01T00:00:02.000Z",
+            reply_to: null,
+          },
+        ],
+      },
+    ];
+    const text = renderPlanContext(plan);
+    expect(text).toContain("(d1)");
+    expect(text).toContain("Should this use a worktree?");
+    expect(text).not.toContain("yes, via worktree");
+  });
+
   test("omits resolved discussions from the tail", () => {
     const plan = planWith([step("s1", "one", "doing", 0)]);
     plan.discussions = [discussion("d1", "resolved question", "resolved")];
@@ -366,7 +391,15 @@ describe("catalog budget", () => {
   test("plans.resolveDiscussion shows the resolve contract inside the budget", () => {
     const visible = resolveDiscussionTool({} as never).description.slice(0, BUDGET);
     expect(visible).toContain("Resolve");
+    expect(visible).toContain("closing comment");
     expect(visible).toContain("idempotent");
+  });
+
+  test("plans.comment shows the thread contract inside the budget", () => {
+    const visible = commentTool({} as never).description.slice(0, BUDGET);
+    expect(visible).toContain("comment");
+    expect(visible).toContain("thread");
+    expect(visible).toContain("replyTo");
   });
 
   const allTools = () => [
@@ -377,6 +410,7 @@ describe("catalog budget", () => {
     statusTool({} as never),
     linkTool({} as never),
     addDiscussionTool({} as never),
+    commentTool({} as never),
     resolveDiscussionTool({} as never),
     deleteTool({} as never),
     doctorTool({} as never),

@@ -14,6 +14,7 @@ import { Plugin } from "@opencode/plugin";
 import type { ToolContext } from "@opencode/plugin/promise/tool";
 import { z } from "zod";
 import {
+  addComment,
   addDiscussion,
   deletePlan,
   doctorInfo,
@@ -57,7 +58,7 @@ function fail(error: string): ToolResult {
 function openDiscussionWarning(plan: Plan): string | undefined {
   const open = (plan.discussions ?? []).filter((discussion) => discussion.status === "open").length;
   if (open === 0) return undefined;
-  return `⚠ Plano concluído com ${open} discussão${open > 1 ? "ões" : ""} aberta${open > 1 ? "s" : ""}; resolva com plans.resolveDiscussion (id + discussionID).`;
+  return `⚠ Plano concluído com ${open} discussão${open > 1 ? "ões" : ""} aberta${open > 1 ? "s" : ""}; resolva com plans.resolveDiscussion (id + discussionID + comentário).`;
 }
 
 const STATUS = z.enum(["active", "running", "done", "archived", "superseded"]);
@@ -144,6 +145,15 @@ const addDiscussionInput = z.object({
 const resolveDiscussionInput = z.object({
   id: z.string().min(1).describe("Plan id."),
   discussionID: z.string().min(1).describe("Discussion id from plans.get."),
+  comment: z.string().min(1).describe("Closing comment: the agreed outcome."),
+  replyTo: z.string().optional().describe("Comment id this one answers."),
+});
+
+const commentInput = z.object({
+  id: z.string().min(1).describe("Plan id."),
+  discussionID: z.string().min(1).describe("Discussion id from plans.get."),
+  text: z.string().min(1).describe("Comment text."),
+  replyTo: z.string().optional().describe("Comment id this one answers."),
 });
 
 const doctorInput = z.object({});
@@ -423,11 +433,51 @@ export function addDiscussionTool(ctx: Ctx) {
   };
 }
 
+export function commentTool(ctx: Ctx) {
+  return {
+    name: "comment",
+    description: "Post a comment in an open discussion thread; replyTo answers a specific comment.",
+    input: commentInput,
+    async execute(input: z.infer<typeof commentInput>, toolCtx: ToolContext): Promise<ToolResult> {
+      try {
+        const store = await requireStore();
+        const plan = getPlan(store.db, input.id);
+        if (!plan) return fail(`plano não encontrado: ${input.id}`);
+        if (plan.session_id !== String(toolCtx.sessionID)) {
+          return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
+        }
+        const result = addComment(store.db, {
+          id: input.id,
+          discussionID: input.discussionID,
+          text: input.text,
+          sessionID: String(toolCtx.sessionID),
+          role: "agent",
+          ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+        });
+        if (!result.ok) return fail(result.error);
+        emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+        return {
+          content: [
+            `Comentário postado: ${input.text.trim()}`,
+            renderPlanSummary(result.plan),
+          ].join("\n"),
+          metadata: {
+            planID: result.plan.id,
+            status: result.plan.status,
+            steps: result.plan.steps.length,
+          },
+        };
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}
+
 export function resolveDiscussionTool(ctx: Ctx) {
   return {
     name: "resolveDiscussion",
-    description:
-      "Resolve an open discussion (idempotent). Does not touch steps or the plan status.",
+    description: "Resolve a discussion by posting the closing comment (idempotent; re-resolving updates it).",
     input: resolveDiscussionInput,
     async execute(input: z.infer<typeof resolveDiscussionInput>, toolCtx: ToolContext): Promise<ToolResult> {
       try {
@@ -437,7 +487,14 @@ export function resolveDiscussionTool(ctx: Ctx) {
         if (plan.session_id !== String(toolCtx.sessionID)) {
           return fail("plano pertence a outra sessão; peça ao usuário para mover o plano no painel");
         }
-        const result = resolveDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
+        const result = resolveDiscussion(store.db, {
+          id: input.id,
+          discussionID: input.discussionID,
+          comment: input.comment,
+          sessionID: String(toolCtx.sessionID),
+          role: "agent",
+          ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+        });
         if (!result.ok) return fail(result.error);
         emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
         return {

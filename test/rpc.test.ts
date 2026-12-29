@@ -33,6 +33,7 @@ const {
   getTool,
   linkTool,
   addDiscussionTool,
+  commentTool,
   resolveDiscussionTool,
 } = await import("../plans");
 
@@ -140,12 +141,85 @@ describe("plans RPC handlers", () => {
     const [open] = listDiscussions(store.db, plan.id, "open");
     if (!open) throw new Error("discussion not recorded");
 
-    const result = await h.resolveDiscussion({ id: plan.id, discussionID: open.id });
+    const result = await h.resolveDiscussion({
+      id: plan.id,
+      discussionID: open.id,
+      comment: "comportamento intencional",
+    });
     expect(result.ok).toBe(true);
     const discussions = result.ok ? (result.plan?.discussions ?? []) : [];
     expect(discussions).toHaveLength(1);
     expect(discussions[0]?.status).toBe("resolved");
     expect(discussions[0]?.resolvedAt).toBeTruthy();
+    // The closing comment IS the outcome, in the thread.
+    expect(discussions[0]?.comments).toHaveLength(1);
+    expect(discussions[0]?.comments?.[0]?.text).toBe("comportamento intencional");
+    expect(discussions[0]?.comments?.[0]?.role).toBe("user");
+  });
+
+  test("addDiscussion handler opens a discussion and nudges the session", async () => {
+    const plan = await makePlan();
+    notifications.length = 0;
+
+    const result = await h.addDiscussion({ id: plan.id, text: "which storage?", sessionID: "s1", locale: "pt-br" });
+    expect(result.ok).toBe(true);
+    const discussions = result.ok ? (result.plan?.discussions ?? []) : [];
+    expect(discussions).toHaveLength(1);
+    expect(discussions[0]?.text).toBe("which storage?");
+    expect(discussions[0]?.status).toBe("open");
+    expect(discussions[0]?.sessionID).toBe("s1");
+
+    // The nudge follows the convention of the other updates: a synthetic
+    // message to the plan's session with the localized copy, the plan title
+    // and the question excerpt.
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.sessionID).toBe("s1");
+    expect(notifications[0]?.text).toContain("abriu uma discussão");
+    expect(notifications[0]?.text).toContain("which storage?");
+    expect(notifications[0]?.description).toContain("Abriu uma discussão");
+    expect(notifications[0]?.metadata).toMatchObject({ source: "plans", planID: plan.id });
+
+    // The excerpt clamps long questions (~80 chars) instead of pasting them.
+    notifications.length = 0;
+    const long = "x".repeat(120);
+    const second = await h.addDiscussion({ id: plan.id, text: long, sessionID: "s1", locale: "pt-br" });
+    expect(second.ok).toBe(true);
+    expect(notifications[0]?.text).toContain("…");
+    expect(notifications[0]?.text).not.toContain(long);
+  });
+
+  test("addDiscussion rejects an unknown plan", async () => {
+    const result = await h.addDiscussion({ id: "nope", text: "question" });
+    expect(result.ok).toBe(false);
+  });
+
+  test("discussion comment/resolve/reopen nudge the plan's session", async () => {
+    const plan = await makePlan();
+    const store = await requireStore();
+    const added = addDiscussion(store.db, { id: plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const [open] = listDiscussions(store.db, plan.id, "open");
+    if (!open) throw new Error("discussion not recorded");
+
+    notifications.length = 0;
+    await h.comment({ id: plan.id, discussionID: open.id, text: "interim note", sessionID: "s1", locale: "en-us" });
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.sessionID).toBe("s1");
+    expect(notifications[0]?.text).toContain("commented on a discussion");
+    expect(notifications[0]?.text).toContain("interim note");
+
+    // No sessionID: the provenance falls back to the plan's session.
+    notifications.length = 0;
+    await h.resolveDiscussion({ id: plan.id, discussionID: open.id, comment: "agreed" });
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.sessionID).toBe("s1");
+    expect(notifications[0]?.text).toContain("resolved a discussion");
+    expect(notifications[0]?.text).toContain("agreed");
+
+    notifications.length = 0;
+    await h.reopenDiscussion({ id: plan.id, discussionID: open.id });
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.text).toContain("reopened a discussion");
   });
 
   test("list scopes session and project", async () => {
@@ -546,6 +620,8 @@ describe("plans discussion tool guards", () => {
     addDiscussionTool(ctx as never).execute(input as never, toolCtx);
   const resolveRun = (input: Record<string, unknown>) =>
     resolveDiscussionTool(ctx as never).execute(input as never, toolCtx);
+  const commentRun = (input: Record<string, unknown>) =>
+    commentTool(ctx as never).execute(input as never, toolCtx);
 
   test("addDiscussion records an open discussion and plans.get exposes it", async () => {
     const plan = await makePlan();
@@ -556,8 +632,9 @@ describe("plans discussion tool guards", () => {
     expect(result.content).toContain("1 discussão aberta");
 
     const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
-    expect(detail.content).toContain("Discussões abertas:");
+    expect(detail.content).toContain("Discussões:");
     expect(detail.content).toContain("Should this use a worktree?");
+    expect(detail.content).toContain("aberta");
     expect(detail.content).toContain("plans.resolveDiscussion");
   });
 
@@ -582,21 +659,47 @@ describe("plans discussion tool guards", () => {
     const [open] = listDiscussions(store.db, plan.id, "open");
     if (!open) throw new Error("discussion not recorded");
 
-    const result = await resolveRun({ id: plan.id, discussionID: open.id });
+    const result = await resolveRun({
+      id: plan.id,
+      discussionID: open.id,
+      comment: "combinamos seguir com o worktree",
+    });
     expect(result.content).not.toContain("❌");
     expect(result.content).toContain("Discussão resolvida");
     // No open discussions left: the badge is gone and the section is not shown.
     expect(result.content).not.toContain("discussão aberta");
 
     const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
-    expect(detail.content).not.toContain("Discussões abertas:");
+    // Resolved threads still render (the agent reads the whole conversation);
+    // only the "resolve" hint goes away with the last open discussion.
+    expect(detail.content).toContain("Discussões:");
+    expect(detail.content).toContain("resolvida");
+    expect(detail.content).toContain("combinamos seguir com o worktree");
+    expect(detail.content).not.toContain("Resolva com plans.resolveDiscussion");
   });
 
   test("resolveDiscussion rejects an unknown discussion", async () => {
     const plan = await makePlan();
-    const result = await resolveRun({ id: plan.id, discussionID: "nope" });
+    const result = await resolveRun({ id: plan.id, discussionID: "nope", comment: "x" });
     expect(result.content).toContain("❌");
     expect(result.content).toContain("não encontrada");
+  });
+
+  test("comment posts to the thread and resolved threads refuse new comments", async () => {
+    const plan = await makePlan();
+    await addRun({ id: plan.id, text: "question" });
+    const store = await requireStore();
+    const [open] = listDiscussions(store.db, plan.id, "open");
+    if (!open) throw new Error("discussion not recorded");
+
+    const result = await commentRun({ id: plan.id, discussionID: open.id, text: "alinhamento corrigido" });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("Comentário postado");
+
+    await resolveRun({ id: plan.id, discussionID: open.id, comment: "fechado" });
+    const after = await commentRun({ id: plan.id, discussionID: open.id, text: "mais um" });
+    expect(after.content).toContain("❌");
+    expect(after.content).toContain("resolvida");
   });
 });
 

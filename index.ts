@@ -30,6 +30,7 @@ import {
 import {
   PLANS_NAMESPACE,
   addDiscussionTool,
+  commentTool,
   deleteTool,
   doctorTool,
   getTool,
@@ -113,6 +114,7 @@ export async function registerTools(ctx: Ctx) {
     editor.add({ ...statusTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...linkTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...addDiscussionTool(ctx), options: { namespace: "plans", pinned: true } });
+    editor.add({ ...commentTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...resolveDiscussionTool(ctx), options: { namespace: "plans", pinned: true } });
     editor.add({ ...deleteTool(ctx), options: { namespace: "plans" } });
     editor.add({ ...doctorTool(ctx), options: { namespace: "plans" } });
