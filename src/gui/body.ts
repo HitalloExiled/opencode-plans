@@ -14,7 +14,7 @@
  * @opencode/ui; the view/input types are ambient (types.d.ts).
  */
 
-import { box, button, checkbox, col, field, icon, iconButton, loader, markdown, pill, row, splitPane, text } from "@opencode/ui";
+import { badge, box, button, checkbox, col, field, icon, iconButton, loader, markdown, pill, row, splitPane, text } from "@opencode/ui";
 
 import { bodyWithoutSteps } from "./plan-body";
 import { errorMessage } from "./errors";
@@ -176,6 +176,11 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   // Discussions: per-id expansion (long text clamps to a preview). The section
   // header is the only collapse (no nested resolved toggle — user feedback).
   const expandedDiscussions = new Set<string>();
+  // Per-branch collapse inside a thread (user request 2026-12-29): a comment
+  // with replies carries a chevron; collapsing hides its descendants (the
+  // branch) and shows a small count chip. In-memory UI state, default expanded
+  // — same pattern as expandedDiscussions, never persisted.
+  const collapsedComments = new Set<string>();
   // The thread composer: one editor shared by both write modes. "resolve"
   // posts the closing comment (the comment IS the outcome — resolving without
   // saying what was agreed is no longer possible); "comment" posts a mid-thread
@@ -1690,11 +1695,26 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       if (list) list.push(comment);
       else kids.set(parent, [comment]);
     }
+    // Descendant count for the hidden-count chip: the whole subtree under a
+    // collapsed comment (replies, replies-to-replies, …).
+    const countDesc = (id: string): number => {
+      let n = 0;
+      for (const kid of kids.get(id) ?? []) n += 1 + countDesc(kid.id);
+      return n;
+    };
     const rows: UiNode[] = [];
     const walk = (parent: string | null, depth: number): void => {
       for (const comment of kids.get(parent) ?? []) {
-        rows.push(commentRow(view, plan, discussion, comment, resolved, depth, active, comment.id === closingID));
-        walk(comment.id, depth + 1);
+        const hasKids = (kids.get(comment.id) ?? []).length > 0;
+        const collapsed = collapsedComments.has(comment.id);
+        rows.push(
+          commentRow(
+            view, plan, discussion, comment, resolved, depth, active,
+            comment.id === closingID, hasKids, collapsed, collapsed ? countDesc(comment.id) : 0,
+          ),
+        );
+        // A collapsed branch hides its descendants: do not walk into them.
+        if (!collapsed) walk(comment.id, depth + 1);
       }
     };
     walk(null, 1);
@@ -1710,17 +1730,47 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     depth: number,
     active: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null,
     isClosing: boolean,
+    hasKids: boolean,
+    collapsed: boolean,
+    hiddenCount: number,
   ): UiNode {
     const role = comment.role === "agent" ? T("discussion.roleAgent") : T("discussion.roleUser");
     const marker = `${role} · ${formatDate(comment.createdAt)}`;
     const children: UiNode[] = [
       row({ w: "full", justify: "between", align: "center" }, [
         row({ gap: 6, align: "center" }, [
+          // Branch toggle: only comments with replies carry the chevron
+          // (user request 2026-12-29). Same ghost-muted small rhythm as the
+          // step-row icon buttons; collapsing hides the descendants.
+          ...(hasKids
+            ? [
+                iconButton({
+                  key: K(`discussion-branch-${comment.id}`),
+                  icon: collapsed ? "chevron-right" : "chevron-down",
+                  label: collapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
+                  help: collapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
+                  variant: "ghost-muted",
+                  size: "small",
+                  onPress: view.Handler(() => toggleCommentCollapse(comment.id)),
+                }),
+              ]
+            : []),
           text(marker, { size: 11, color: "text-faint", noWrap: true }),
           // The comment that resolved the thread wears the success tag
           // (success = concluded/verified, the semantic map) — the highlight
           // the user asked for (2026-12-29).
           ...(isClosing ? [pill({ text: T("discussion.closingTag"), tone: "success" })] : []),
+          // Hidden-count chip, the notes tagChips pattern (badge = compact
+          // muted tag): how many replies the collapsed branch hides.
+          ...(collapsed && hiddenCount > 0
+            ? [
+                badge({
+                  key: K(`hidden-count-${comment.id}`),
+                  text: String(hiddenCount),
+                  help: T("discussion.hiddenCount.help", { count: hiddenCount }),
+                }),
+              ]
+            : []),
         ]),
         ...(resolved || hoveredID !== comment.id
           ? []
@@ -1818,6 +1868,13 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   function toggleDiscussionExpand(id: string): void {
     if (expandedDiscussions.has(id)) expandedDiscussions.delete(id);
     else expandedDiscussions.add(id);
+    discSig.Fire();
+  }
+
+  /** Per-branch collapse inside a thread: hide/show a comment's descendants. */
+  function toggleCommentCollapse(id: string): void {
+    if (collapsedComments.has(id)) collapsedComments.delete(id);
+    else collapsedComments.add(id);
     discSig.Fire();
   }
 
