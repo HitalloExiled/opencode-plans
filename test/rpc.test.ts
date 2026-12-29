@@ -157,6 +157,71 @@ describe("plans RPC handlers", () => {
     expect(discussions[0]?.comments?.[0]?.role).toBe("user");
   });
 
+  test("addDiscussion handler opens a discussion and nudges the session", async () => {
+    const plan = await makePlan();
+    notifications.length = 0;
+
+    const result = await h.addDiscussion({ id: plan.id, text: "which storage?", sessionID: "s1", locale: "pt-br" });
+    expect(result.ok).toBe(true);
+    const discussions = result.ok ? (result.plan?.discussions ?? []) : [];
+    expect(discussions).toHaveLength(1);
+    expect(discussions[0]?.text).toBe("which storage?");
+    expect(discussions[0]?.status).toBe("open");
+    expect(discussions[0]?.sessionID).toBe("s1");
+
+    // The nudge follows the convention of the other updates: a synthetic
+    // message to the plan's session with the localized copy, the plan title
+    // and the question excerpt.
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.sessionID).toBe("s1");
+    expect(notifications[0]?.text).toContain("abriu uma discussão");
+    expect(notifications[0]?.text).toContain("which storage?");
+    expect(notifications[0]?.description).toContain("Abriu uma discussão");
+    expect(notifications[0]?.metadata).toMatchObject({ source: "plans", planID: plan.id });
+
+    // The excerpt clamps long questions (~80 chars) instead of pasting them.
+    notifications.length = 0;
+    const long = "x".repeat(120);
+    const second = await h.addDiscussion({ id: plan.id, text: long, sessionID: "s1", locale: "pt-br" });
+    expect(second.ok).toBe(true);
+    expect(notifications[0]?.text).toContain("…");
+    expect(notifications[0]?.text).not.toContain(long);
+  });
+
+  test("addDiscussion rejects an unknown plan", async () => {
+    const result = await h.addDiscussion({ id: "nope", text: "question" });
+    expect(result.ok).toBe(false);
+  });
+
+  test("discussion comment/resolve/reopen nudge the plan's session", async () => {
+    const plan = await makePlan();
+    const store = await requireStore();
+    const added = addDiscussion(store.db, { id: plan.id, text: "question", sessionID: "s1" });
+    if (!added.ok) throw new Error(added.error);
+    const [open] = listDiscussions(store.db, plan.id, "open");
+    if (!open) throw new Error("discussion not recorded");
+
+    notifications.length = 0;
+    await h.comment({ id: plan.id, discussionID: open.id, text: "interim note", sessionID: "s1", locale: "en-us" });
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.sessionID).toBe("s1");
+    expect(notifications[0]?.text).toContain("commented on a discussion");
+    expect(notifications[0]?.text).toContain("interim note");
+
+    // No sessionID: the provenance falls back to the plan's session.
+    notifications.length = 0;
+    await h.resolveDiscussion({ id: plan.id, discussionID: open.id, comment: "agreed" });
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.sessionID).toBe("s1");
+    expect(notifications[0]?.text).toContain("resolved a discussion");
+    expect(notifications[0]?.text).toContain("agreed");
+
+    notifications.length = 0;
+    await h.reopenDiscussion({ id: plan.id, discussionID: open.id });
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]?.text).toContain("reopened a discussion");
+  });
+
   test("list scopes session and project", async () => {
     const mine = await makePlan(undefined, "s1");
     const other = await makePlan("# Other\n\n- [ ] X\n", "s2");

@@ -734,6 +734,15 @@ export const stepInputSchema = Schema.Struct({
   locale: optString,
 });
 
+export const addDiscussionInputSchema = Schema.Struct({
+  id: Schema.String,
+  /** The open question that starts the thread. */
+  text: Schema.String,
+  /** Session the discussion was opened from; falls back to the plan's session. */
+  sessionID: optString,
+  locale: optString,
+});
+
 export const resolveDiscussionInputSchema = Schema.Struct({
   id: Schema.String,
   discussionID: Schema.String,
@@ -743,6 +752,7 @@ export const resolveDiscussionInputSchema = Schema.Struct({
   replyID: optString,
   /** Session the comment was posted from; falls back to the plan's session. */
   sessionID: optString,
+  locale: optString,
 });
 
 export const commentInputSchema = Schema.Struct({
@@ -753,11 +763,13 @@ export const commentInputSchema = Schema.Struct({
   replyID: optString,
   /** Session the comment was posted from; falls back to the plan's session. */
   sessionID: optString,
+  locale: optString,
 });
 
 export const reopenDiscussionInputSchema = Schema.Struct({
   id: Schema.String,
   discussionID: Schema.String,
+  locale: optString,
 });
 
 export const removeInputSchema = Schema.Struct({
@@ -1004,6 +1016,10 @@ export const PlansRpc = Rpc.define({
     },
     setStep: {
       input: Schema.toStandardSchemaV1(stepInputSchema),
+      output: Schema.toStandardSchemaV1(planResultSchema),
+    },
+    addDiscussion: {
+      input: Schema.toStandardSchemaV1(addDiscussionInputSchema),
       output: Schema.toStandardSchemaV1(planResultSchema),
     },
     resolveDiscussion: {

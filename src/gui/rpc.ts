@@ -65,6 +65,7 @@ export function createRpc(
     update: (input) => call("update", input) as Promise<PlanResult>,
     setPlanWorkItem: (input) => call("setPlanWorkItem", input) as Promise<OpResult>,
     setStep: (input) => call("setStep", input) as Promise<PlanResult>,
+    addDiscussion: (input) => call("addDiscussion", input) as Promise<PlanResult>,
     resolveDiscussion: (input) => call("resolveDiscussion", input) as Promise<PlanResult>,
     comment: (input) => call("comment", input) as Promise<PlanResult>,
     reopenDiscussion: (input) => call("reopenDiscussion", input) as Promise<PlanResult>,

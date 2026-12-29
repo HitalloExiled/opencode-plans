@@ -262,6 +262,12 @@ test/                    bun tests
   — margin overflows and clips the right-aligned actions) with the reply
   action revealed on hover of the message (message box = `focusable` +
   `onHover` state; the host reveals nothing declaratively — see notes #531).
+  The user can OPEN a discussion from the GUI: the section is always shown
+  (even with zero discussions) and carries a **New discussion** button +
+  composer (`addDiscussion` RPC, role user, session fallback = the plan's
+  session). Every discussion RPC action (open/comment/resolve/reopen) nudges
+  the plan's session with a synthetic message — the same convention as the
+  other plan updates (`notifications.ts` keys, localized excerpt ~80 chars).
   `plans.status` `done` with open discussions **warns** (never blocks); the
   badge keeps them visible. `deletePlan` cascades discussions + comments in
   one transaction.

@@ -182,12 +182,17 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   // reply. replyTo null answers the root; an id answers that comment.
   const resolveEd = ctx.CreateEditor("");
   let composer: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null = null;
+  // Opening a NEW discussion from the panel (user request 2026-12-29: there was
+  // no interface to open one). The section's "New discussion" button opens this
+  // composer — the question that starts the thread; the session nudge follows
+  // the convention of the other plan updates.
+  const newDiscEd = ctx.CreateEditor("");
+  let openingDiscussion = false;
   // The message under the pointer: the reply button reveals on its hover
-  // (user feedback 2026-12-29). The message column carries the `hover` token
-  // (the engine only tracks hover on plain elements that carry it) AND the
-  // `hoverGroup` boundary; the button wrapper uses `revealOnHover` to appear
-  // while the message is hovered. Measured on desktop 2.6.7: `onHover` events
-  // and `revealOnHover` under a group without the token do not fire.
+  // (user feedback 2026-12-29, confirmed on the real desktop): the message
+  // column carries `focusable` + `onHover` and the button renders while it
+  // owns the hover (state-driven; the host reveals nothing declaratively —
+  // notes #531).
   // Detail sections stack (no drag-resize split): the body is open by default,
   // the discussions section closed (user feedback: discussions cluttered the
   // top of the detail). Steps stay always visible.
@@ -623,6 +628,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         discussionID: discussion.id,
         comment: trimmed,
         sessionID: detail?.sessionID,
+        locale: localeTag(),
       });
       if (!result?.ok) throw new Error(result?.error ?? T("toast.resolveError"));
       composer = null;
@@ -653,6 +659,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         text: trimmed,
         ...(replyTo ? { replyID: replyTo } : {}),
         sessionID: detail?.sessionID,
+        locale: localeTag(),
       });
       if (!result?.ok) throw new Error(result?.error ?? T("toast.commentError"));
       composer = null;
@@ -675,7 +682,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     saving = true;
     filterSig.Fire();
     try {
-      const result = await api.reopenDiscussion({ id: plan.id, discussionID: discussion.id });
+      const result = await api.reopenDiscussion({ id: plan.id, discussionID: discussion.id, locale: localeTag() });
       if (!result?.ok) throw new Error(result?.error ?? T("toast.reopenError"));
       if (result.plan) {
         detail = result.plan;
@@ -684,6 +691,50 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       await load(true);
     } catch (cause) {
       showError(T("toast.reopenError"), cause);
+    } finally {
+      saving = false;
+      filterSig.Fire();
+    }
+  }
+
+  /** Opens the new-discussion composer (the section button; user request
+   *  2026-12-29). The section opens so the composer is visible. */
+  function startNewDiscussion(): void {
+    openingDiscussion = true;
+    discussionsOpen = true;
+    newDiscEd.SetText("");
+    discSig.Fire();
+  }
+
+  function cancelNewDiscussion(): void {
+    openingDiscussion = false;
+    newDiscEd.SetText("");
+    discSig.Fire();
+  }
+
+  /** Posts the question that starts a discussion thread on the plan. */
+  async function postNewDiscussion(plan: Plan): Promise<void> {
+    const trimmed = newDiscEd.Text().trim();
+    if (!trimmed) return;
+    saving = true;
+    filterSig.Fire();
+    try {
+      const result = await api.addDiscussion({
+        id: plan.id,
+        text: trimmed,
+        sessionID: detail?.sessionID,
+        locale: localeTag(),
+      });
+      if (!result?.ok) throw new Error(result?.error ?? T("toast.discussionError"));
+      openingDiscussion = false;
+      newDiscEd.SetText("");
+      if (result.plan) {
+        detail = result.plan;
+        selSig.Fire();
+      }
+      await load(true);
+    } catch (cause) {
+      showError(T("toast.discussionError"), cause);
     } finally {
       saving = false;
       filterSig.Fire();
@@ -1410,14 +1461,14 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     ]);
   }
 
-  // The open-discussions section, below the body and collapsed by default
+  // The discussions section, below the body and collapsed by default
   // (user feedback: the section cluttered the detail). Inside: each discussion
   // is a step-row line (faint id + 13px text + ghost action), matching the
   // steps pane's rhythm (approved mock v2, 2026-12-28). Open rows first,
-  // resolved ones muted below.
+  // resolved ones muted below. The section is ALWAYS shown (even with zero
+  // discussions): it carries the "New discussion" affordance — without it the
+  // user could only read and resolve, never open one (user request 2026-12-29).
   function buildDiscussionsSection(view: View, plan: Plan): UiNode | null {
-    const discussions = plan.discussions ?? [];
-    if (discussions.length === 0) return null;
     return col({ w: "full", gap: 6 }, [
       sectionHeader(view, "discussions", T("discussions.title"), discussionsOpen, () => toggleDiscussions()),
       ...(discussionsOpen ? [buildDiscussionList(view, plan)] : []),
@@ -1437,7 +1488,54 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const resolved = discussions
       .filter((discussion) => discussion.status === "resolved")
       .map((discussion) => discussionCard(view, plan, discussion, true));
-    return col({ w: "full", gap: 6 }, [...open, ...resolved]);
+    return col({ w: "full", gap: 6 }, [
+      // The creation affordance (user request 2026-12-29): the button opens
+      // the composer with the question that starts the thread.
+      ...(openingDiscussion ? [newDiscussionComposer(view, plan)] : [
+        row({ w: "full", justify: "end" }, [
+          button({
+            key: K("discussion-new"),
+            text: T("discussion.new"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => startNewDiscussion()),
+          }),
+        ]),
+      ]),
+      ...open,
+      ...resolved,
+    ]);
+  }
+
+  /** The new-discussion composer: the question field + open/cancel. */
+  function newDiscussionComposer(view: View, plan: Plan): UiNode {
+    return col({ w: "full", gap: 4 }, [
+      field({
+        key: K("discussion-new-composer"),
+        editor: newDiscEd,
+        placeholder: T("discussion.newPlaceholder"),
+        multiline: true,
+        w: "full",
+      }),
+      row({ gap: 4 }, [
+        button({
+          key: K("discussion-new-post"),
+          text: T("discussion.postNew"),
+          size: "small",
+          variant: "ghost-muted",
+          disabled: saving,
+          onPress: view.Handler(() => void postNewDiscussion(plan)),
+        }),
+        button({
+          key: K("discussion-new-cancel"),
+          text: T("discussion.cancel"),
+          size: "small",
+          variant: "ghost-muted",
+          onPress: view.Handler(() => cancelNewDiscussion()),
+        }),
+      ]),
+    ]);
   }
 
   // The preview clamp + toggle appear only when the text cannot fit the

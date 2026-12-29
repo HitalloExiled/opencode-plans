@@ -37,6 +37,7 @@ import { beginWork, endWork } from "./work-execution.js";
 import {
   activeRun,
   addComment,
+  addDiscussion,
   addProductRepo,
   addWorkItemDep as addDepRow,
   countPlans,
@@ -279,6 +280,16 @@ async function notify(
 }
 
 /**
+ * Short excerpt of a discussion text/comment for the synthetic nudge: the
+ * notification names the change, not the whole thread (same ~80-char clamp
+ * the rendered mentions use).
+ */
+function excerpt(text: string, max = 80): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/**
  * The canonical directory of the routed location — the identity that survives a
  * duplicate project entry for the same directory (two stamps, one folder).
  */
@@ -457,6 +468,27 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       return fromWrite(result);
     },
 
+    addDiscussion: async (input) => {
+      const store = await requireStore();
+      const plan = getPlan(store.db, input.id);
+      const result = addDiscussion(store.db, {
+        id: input.id,
+        text: input.text,
+        sessionID: input.sessionID ?? plan?.session_id ?? "",
+      });
+      if (!result.ok) return fromWrite(result);
+      emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+      const locale = notificationLocale(input.locale);
+      await notify(
+        ctx,
+        result.plan.session_id,
+        tn(locale, "discussion.opened", result.plan.title, excerpt(input.text)),
+        result.plan.id,
+        tn(locale, "discussion.opened.action", result.plan.title),
+      );
+      return fromWrite(result);
+    },
+
     resolveDiscussion: async (input) => {
       const store = await requireStore();
       const plan = getPlan(store.db, input.id);
@@ -470,6 +502,14 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+      const locale = notificationLocale(input.locale);
+      await notify(
+        ctx,
+        result.plan.session_id,
+        tn(locale, "discussion.resolved", result.plan.title, excerpt(input.comment)),
+        result.plan.id,
+        tn(locale, "discussion.resolved.action", result.plan.title),
+      );
       return fromWrite(result);
     },
 
@@ -486,6 +526,14 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+      const locale = notificationLocale(input.locale);
+      await notify(
+        ctx,
+        result.plan.session_id,
+        tn(locale, "discussion.comment", result.plan.title, excerpt(input.text)),
+        result.plan.id,
+        tn(locale, "discussion.comment.action", result.plan.title),
+      );
       return fromWrite(result);
     },
 
@@ -494,6 +542,14 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
       const result = reopenDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+      const locale = notificationLocale(input.locale);
+      await notify(
+        ctx,
+        result.plan.session_id,
+        tn(locale, "discussion.reopened", result.plan.title),
+        result.plan.id,
+        tn(locale, "discussion.reopened.action", result.plan.title),
+      );
       return fromWrite(result);
     },
 

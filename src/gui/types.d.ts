@@ -530,6 +530,13 @@ interface PlansRpcClient {
   update(input: unknown): Promise<PlanResult>;
   setPlanWorkItem(input: SetPlanWorkItemInput): Promise<OpResult>;
   setStep(input: unknown): Promise<PlanResult>;
+  addDiscussion(input: {
+    id: string;
+    /** The open question that starts the thread. */
+    text: string;
+    sessionID?: string | undefined;
+    locale?: string | undefined;
+  }): Promise<PlanResult>;
   resolveDiscussion(input: {
     id: string;
     discussionID: string;
@@ -537,6 +544,7 @@ interface PlansRpcClient {
     comment: string;
     replyID?: string | undefined;
     sessionID?: string | undefined;
+    locale?: string | undefined;
   }): Promise<PlanResult>;
   comment(input: {
     id: string;
@@ -544,8 +552,9 @@ interface PlansRpcClient {
     text: string;
     replyID?: string | undefined;
     sessionID?: string | undefined;
+    locale?: string | undefined;
   }): Promise<PlanResult>;
-  reopenDiscussion(input: { id: string; discussionID: string }): Promise<PlanResult>;
+  reopenDiscussion(input: { id: string; discussionID: string; locale?: string | undefined }): Promise<PlanResult>;
   remove(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   move(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   setLocale(locale: string): Promise<null>;
