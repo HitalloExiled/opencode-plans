@@ -257,10 +257,12 @@ test/                    bun tests
   every comment line mentions its parent (`[responde: "~80-char excerpt"]`, the
   root when `reply_to` is null) so the record is self-explanatory; the
   post-compaction tail and the `EXECUTOR_FLOW` line carry the ROOTS only;
-  `renderPlanSummary` a badge. The GUI renders the thread as a tree (reply to
-  the root sits one level under it; indent via `pl`, never `ml` with `w: full`
-  — margin overflows and clips the right-aligned actions) with the reply
-  action revealed on hover of the message (message box = `focusable` +
+  `renderPlanSummary` a badge. The GUI renders the thread as a GROUPED tree
+  (each comment directly under the one it answers, pre-order, siblings in
+  posting order — a chronological flat order detached replies from their
+  parents, user bug report 2026-12-29; indent via `pl`, never `ml` with
+  `w: full` — margin overflows and clips the right-aligned actions) with the
+  reply action revealed on hover of the message (message box = `focusable` +
   `onHover` state; the host reveals nothing declaratively — see notes #531).
   The user can OPEN a discussion from the GUI: the section is always shown
   (even with zero discussions) and carries a **New discussion** button +

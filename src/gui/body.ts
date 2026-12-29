@@ -1584,7 +1584,6 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     if (resolved) parts.push(T("discussion.resolved"));
     const marker = parts.join(" · ");
     const comments = discussion.comments ?? [];
-    const depths = commentDepths(comments);
     const active = composer?.discussionID === discussion.id ? composer : null;
 
     const rootButtons: UiNode[] = resolved
@@ -1658,28 +1657,42 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       ]),
       // The composer answering the ROOT (resolve, or a root-level reply).
       ...(active && active.replyTo === null ? [composerBlock(view, plan, discussion, active)] : []),
-      ...comments.map((comment) =>
-        commentRow(view, plan, discussion, comment, resolved, depths.get(comment.id) ?? 0, active),
-      ),
+      ...threadRows(view, plan, discussion, comments, resolved, active),
     ]);
   }
 
-  /** Comment tree depth: a comment answering the ROOT sits one level under it
-   *  (the "|-" of the approved sketch); a reply to a comment sits one level
-   *  under its parent. Orphans fall back to level 1. */
-  function commentDepths(comments: readonly PlanDiscussionComment[]): Map<string, number> {
-    const byId = new Map(comments.map((comment) => [comment.id, comment]));
-    const depths = new Map<string, number>();
-    const depthOf = (comment: PlanDiscussionComment): number => {
-      const cached = depths.get(comment.id);
-      if (cached !== undefined) return cached;
-      const parent = comment.replyID ? byId.get(comment.replyID) : undefined;
-      const depth = parent ? depthOf(parent) + 1 : 1;
-      depths.set(comment.id, depth);
-      return depth;
+  /** Grouped thread walk: each comment renders DIRECTLY under the one it
+   *  answers (the "|-" of the approved sketch), siblings in posting order,
+   *  depth = parent depth + 1; orphans (unknown parent) fall back to root
+   *  level. The old chronological flat order detached a reply from its
+   *  parent — a reply to an early comment surfaced at the bottom of the list
+   *  (user bug report 2026-12-29: the composer for a reply to "Parece que
+   *  funciona" opened under a later comment). */
+  function threadRows(
+    view: View,
+    plan: Plan,
+    discussion: PlanDiscussion,
+    comments: readonly PlanDiscussionComment[],
+    resolved: boolean,
+    active: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null,
+  ): UiNode[] {
+    const byId = new Set(comments.map((comment) => comment.id));
+    const kids = new Map<string | null, PlanDiscussionComment[]>();
+    for (const comment of comments) {
+      const parent = comment.replyID && byId.has(comment.replyID) ? comment.replyID : null;
+      const list = kids.get(parent);
+      if (list) list.push(comment);
+      else kids.set(parent, [comment]);
+    }
+    const rows: UiNode[] = [];
+    const walk = (parent: string | null, depth: number): void => {
+      for (const comment of kids.get(parent) ?? []) {
+        rows.push(commentRow(view, plan, discussion, comment, resolved, depth, active));
+        walk(comment.id, depth + 1);
+      }
     };
-    for (const comment of comments) depthOf(comment);
-    return depths;
+    walk(null, 1);
+    return rows;
   }
 
   function commentRow(
