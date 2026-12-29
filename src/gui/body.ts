@@ -62,6 +62,8 @@ const CHARS_PER_LINE = 5.5;
 const CLAMP_LINES = 2;
 /** Assumed width for the overlay, which has no width API (conservative: wide). */
 const OVERLAY_WIDTH = 1200;
+/** Left indent per thread depth (comment tree). */
+const COMMENT_INDENT = 12;
 
 /**
  * Status pill tones. The Tone enum is the four below plus nothing for
@@ -174,6 +176,18 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   // Discussions: per-id expansion (long text clamps to a preview). The section
   // header is the only collapse (no nested resolved toggle — user feedback).
   const expandedDiscussions = new Set<string>();
+  // The thread composer: one editor shared by both write modes. "resolve"
+  // posts the closing comment (the comment IS the outcome — resolving without
+  // saying what was agreed is no longer possible); "comment" posts a mid-thread
+  // reply. replyTo null answers the root; an id answers that comment.
+  const resolveEd = ctx.CreateEditor("");
+  let composer: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null = null;
+  // The message under the pointer: the reply button reveals on its hover
+  // (user feedback 2026-12-29). The message column carries the `hover` token
+  // (the engine only tracks hover on plain elements that carry it) AND the
+  // `hoverGroup` boundary; the button wrapper uses `revealOnHover` to appear
+  // while the message is hovered. Measured on desktop 2.6.7: `onHover` events
+  // and `revealOnHover` under a group without the token do not fire.
   // Detail sections stack (no drag-resize split): the body is open by default,
   // the discussions section closed (user feedback: discussions cluttered the
   // top of the detail). Steps stay always visible.
@@ -584,13 +598,35 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     }
   }
 
-  /** Resolves one discussion from the detail; the badge and section refresh. */
-  async function resolveDiscussion(plan: Plan, discussion: PlanDiscussion): Promise<void> {
+  /** Opens the thread composer for one discussion (resolve or reply-to-comment). */
+  function startComposer(discussion: PlanDiscussion, mode: "resolve" | "comment", replyTo: string | null): void {
+    composer = { discussionID: discussion.id, replyTo, mode };
+    resolveEd.SetText("");
+    discSig.Fire();
+  }
+
+  function cancelComposer(): void {
+    composer = null;
+    resolveEd.SetText("");
+    discSig.Fire();
+  }
+
+  /** Resolves one discussion by posting the closing comment; the badge and section refresh. */
+  async function resolveDiscussion(plan: Plan, discussion: PlanDiscussion, comment: string): Promise<void> {
+    const trimmed = comment.trim();
+    if (!trimmed) return;
     saving = true;
     filterSig.Fire();
     try {
-      const result = await api.resolveDiscussion({ id: plan.id, discussionID: discussion.id });
+      const result = await api.resolveDiscussion({
+        id: plan.id,
+        discussionID: discussion.id,
+        comment: trimmed,
+        sessionID: detail?.sessionID,
+      });
       if (!result?.ok) throw new Error(result?.error ?? T("toast.resolveError"));
+      composer = null;
+      resolveEd.SetText("");
       if (result.plan) {
         detail = result.plan;
         selSig.Fire();
@@ -598,6 +634,36 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       await load(true);
     } catch (cause) {
       showError(T("toast.resolveError"), cause);
+    } finally {
+      saving = false;
+      filterSig.Fire();
+    }
+  }
+
+  /** Posts a mid-thread comment (the thread keeps growing). */
+  async function postComment(plan: Plan, discussion: PlanDiscussion, text: string, replyTo: string | null): Promise<void> {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    saving = true;
+    filterSig.Fire();
+    try {
+      const result = await api.comment({
+        id: plan.id,
+        discussionID: discussion.id,
+        text: trimmed,
+        ...(replyTo ? { replyID: replyTo } : {}),
+        sessionID: detail?.sessionID,
+      });
+      if (!result?.ok) throw new Error(result?.error ?? T("toast.commentError"));
+      composer = null;
+      resolveEd.SetText("");
+      if (result.plan) {
+        detail = result.plan;
+        selSig.Fire();
+      }
+      await load(true);
+    } catch (cause) {
+      showError(T("toast.commentError"), cause);
     } finally {
       saving = false;
       filterSig.Fire();
@@ -1386,12 +1452,27 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     return Math.floor((width / CHARS_PER_LINE) * CLAMP_LINES);
   }
 
-  // Discussions adopt the step-row rhythm (approved mock v2, 2026-12-28):
-  // no card/hairline/count. Top line: faint marker left + ghost text actions
-  // right (justify-between — the contract's row does not constrain a grown
-  // text column, so the actions live on their own line). Below: 13px text,
-  // clamped to the 2-line preview when long. Resolved = muted text + Reabrir.
-  // Same typography and gaps as the steps pane.
+  // The message under the pointer: the reply button reveals on its hover
+  // (user feedback 2026-12-29). Measured on desktop 2.6.7: nothing reveals
+  // declaratively (box/text `revealOnHover` never show; only the wash fill and
+  // `hoverGroupColor` react), so the reveal runs through state: the message
+  // box carries `focusable` (a control marker — hover events fire on controls,
+  // not on plain cols) plus `onHover`, and the button renders while it owns
+  // the hover. A leave clears only the message that owns it.
+  let hoveredID: string | null = null;
+  function setHoveredID(id: string, entered: boolean | undefined): void {
+    const next = entered === false ? null : id;
+    if (hoveredID !== next) {
+      hoveredID = next;
+      discSig.Fire();
+    }
+  }
+
+  // Discussions adopt the step-row rhythm (approved mock v2, 2026-12-28) and
+  // the thread renders as a tree: the root line, then each comment indented by
+  // its depth (reply_to). Open rows carry Responder/Resolver; resolved rows
+  // are read-only with Reabrir. The composer (field + post/cancel) sits under
+  // the node being answered. Same typography and gaps as the steps pane.
   function discussionCard(view: View, plan: Plan, discussion: PlanDiscussion, resolved: boolean): UiNode {
     const expanded = expandedDiscussions.has(discussion.id);
     const long = discussion.text.length > clampChars();
@@ -1404,29 +1485,44 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     if (discussion.stepID) parts.push(discussion.stepID);
     if (resolved) parts.push(T("discussion.resolved"));
     const marker = parts.join(" · ");
-    return col({ w: "full", gap: 4 }, [
-      row({ w: "full", justify: "between", align: "center" }, [
-        text(marker, { size: 11, color: "text-faint", noWrap: true }),
-        row({ gap: 4 }, [
-          resolved
-            ? // Text buttons, not icons (user feedback): resolve and reopen read
-              // as actions at a glance.
-              button({
-                key: K(`discussion-reopen-${discussion.id}`),
-                text: T("discussion.reopen"),
-                size: "small",
-                variant: "ghost-muted",
-                disabled: saving,
-                onPress: view.Handler(() => void reopenDiscussion(plan, discussion)),
-              })
-            : button({
-                key: K(`discussion-resolve-${discussion.id}`),
-                text: T("discussion.resolveAction"),
-                size: "small",
-                variant: "ghost-muted",
-                disabled: saving,
-                onPress: view.Handler(() => void resolveDiscussion(plan, discussion)),
-              }),
+    const comments = discussion.comments ?? [];
+    const depths = commentDepths(comments);
+    const active = composer?.discussionID === discussion.id ? composer : null;
+
+    const rootButtons: UiNode[] = resolved
+      ? [
+          // Text buttons, not icons (user feedback): resolve and reopen read
+          // as actions at a glance.
+          button({
+            key: K(`discussion-reopen-${discussion.id}`),
+            text: T("discussion.reopen"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => void reopenDiscussion(plan, discussion)),
+          }),
+        ]
+      : [
+          ...(hoveredID === discussion.id
+            ? [
+                button({
+                  key: K(`discussion-reply-${discussion.id}`),
+                  text: T("discussion.reply"),
+                  size: "small",
+                  variant: "ghost-muted",
+                  disabled: saving,
+                  onPress: view.Handler(() => startComposer(discussion, "comment", null)),
+                }),
+              ]
+            : []),
+          button({
+            key: K(`discussion-resolve-${discussion.id}`),
+            text: T("discussion.resolveAction"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => startComposer(discussion, "resolve", null)),
+          }),
           ...(long
             ? [
                 button({
@@ -1438,14 +1534,153 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
                 }),
               ]
             : []),
+        ];
+
+    return col({ w: "full", gap: 4 }, [
+      // The root message is the hover target: hovering its lines reveals the
+      // reply button. Comments are sibling targets outside it.
+      col({
+        key: K(`msg-${discussion.id}`),
+        w: "full",
+        gap: 4,
+        hover: "surface-hover",
+        focusable: true,
+        onHover: view.Handler((event) => setHoveredID(discussion.id, event.entered)),
+      }, [
+        row({ w: "full", justify: "between", align: "center" }, [
+          text(marker, { size: 11, color: "text-faint", noWrap: true }),
+          row({ gap: 4 }, rootButtons),
         ]),
+        text(discussion.text, {
+          size: 13,
+          wrap: true,
+          color: resolved ? "text-muted" : "text-base",
+          ...(long && !expanded ? { maxLines: CLAMP_LINES } : {}),
+        }),
       ]),
-      text(discussion.text, {
-        size: 13,
-        wrap: true,
-        color: resolved ? "text-muted" : "text-base",
-        ...(long && !expanded ? { maxLines: CLAMP_LINES } : {}),
+      // The composer answering the ROOT (resolve, or a root-level reply).
+      ...(active && active.replyTo === null ? [composerBlock(view, plan, discussion, active)] : []),
+      ...comments.map((comment) =>
+        commentRow(view, plan, discussion, comment, resolved, depths.get(comment.id) ?? 0, active),
+      ),
+    ]);
+  }
+
+  /** Comment tree depth: a comment answering the ROOT sits one level under it
+   *  (the "|-" of the approved sketch); a reply to a comment sits one level
+   *  under its parent. Orphans fall back to level 1. */
+  function commentDepths(comments: readonly PlanDiscussionComment[]): Map<string, number> {
+    const byId = new Map(comments.map((comment) => [comment.id, comment]));
+    const depths = new Map<string, number>();
+    const depthOf = (comment: PlanDiscussionComment): number => {
+      const cached = depths.get(comment.id);
+      if (cached !== undefined) return cached;
+      const parent = comment.replyID ? byId.get(comment.replyID) : undefined;
+      const depth = parent ? depthOf(parent) + 1 : 1;
+      depths.set(comment.id, depth);
+      return depth;
+    };
+    for (const comment of comments) depthOf(comment);
+    return depths;
+  }
+
+  function commentRow(
+    view: View,
+    plan: Plan,
+    discussion: PlanDiscussion,
+    comment: PlanDiscussionComment,
+    resolved: boolean,
+    depth: number,
+    active: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" } | null,
+  ): UiNode {
+    const role = comment.role === "agent" ? T("discussion.roleAgent") : T("discussion.roleUser");
+    const marker = `${role} · ${formatDate(comment.createdAt)}`;
+    const children: UiNode[] = [
+      row({ w: "full", justify: "between", align: "center" }, [
+        text(marker, { size: 11, color: "text-faint", noWrap: true }),
+        ...(resolved || hoveredID !== comment.id
+          ? []
+          : [
+              // Revealed while this message is hovered (user feedback
+              // 2026-12-29); takes the press and opens the composer.
+              button({
+                key: K(`discussion-reply-${comment.id}`),
+                text: T("discussion.reply"),
+                size: "small",
+                variant: "ghost-muted",
+                disabled: saving,
+                onPress: view.Handler(() => startComposer(discussion, "comment", comment.id)),
+              }),
+            ]),
+      ]),
+      text(comment.text, { size: 13, wrap: true, color: resolved ? "text-muted" : "text-base" }),
+    ];
+    // The composer answering THIS comment.
+    if (active && active.mode === "comment" && active.replyTo === comment.id) {
+      children.push(composerBlock(view, plan, discussion, active));
+    }
+    return col(
+      {
+        key: K(`msg-${comment.id}`),
+        w: "full",
+        gap: 2,
+        hover: "surface-hover",
+        focusable: true,
+        onHover: view.Handler((event) => setHoveredID(comment.id, event.entered)),
+        // Indent with padding, not margin: `w: "full"` + `ml` makes the box
+        // 100% of the parent PLUS the margin, so the right-aligned reply
+        // button overflows past the edge (user screenshot 2026-12-29: the
+        // cut only hits indented rows). `pl` insets the content and keeps
+        // the box inside the parent.
+        ...(depth > 0 ? { pl: depth * COMMENT_INDENT } : {}),
+      },
+      children,
+    );
+  }
+
+  /** The write block: field + post/cancel. The post button depends on mode. */
+  function composerBlock(
+    view: View,
+    plan: Plan,
+    discussion: PlanDiscussion,
+    active: { discussionID: string; replyTo: string | null; mode: "resolve" | "comment" },
+  ): UiNode {
+    const post =
+      active.mode === "resolve"
+        ? button({
+            key: K(`discussion-post-resolve-${discussion.id}`),
+            text: T("discussion.postResolve"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => void resolveDiscussion(plan, discussion, resolveEd.Text())),
+          })
+        : button({
+            key: K(`discussion-post-comment-${discussion.id}`),
+            text: T("discussion.postComment"),
+            size: "small",
+            variant: "ghost-muted",
+            disabled: saving,
+            onPress: view.Handler(() => void postComment(plan, discussion, resolveEd.Text(), active.replyTo)),
+          });
+    return col({ w: "full", gap: 4 }, [
+      field({
+        key: K(`discussion-composer-${discussion.id}`),
+        editor: resolveEd,
+        placeholder: T("discussion.commentPlaceholder"),
+        multiline: true,
+        w: "full",
       }),
+      row({ gap: 4 }, [
+        post,
+        button({
+          key: K(`discussion-cancel-${discussion.id}`),
+          text: T("discussion.cancel"),
+          size: "small",
+          variant: "ghost-muted",
+          onPress: view.Handler(() => cancelComposer()),
+        }),
+      ]),
     ]);
   }
 

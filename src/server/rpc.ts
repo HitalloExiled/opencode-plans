@@ -15,6 +15,7 @@ import {
   type ModelRef,
   type Plan,
   type PlanDiscussion,
+  type PlanDiscussionComment,
   type PlanResult,
   type Product,
   type ProductResult,
@@ -35,6 +36,7 @@ import { cancelProjectRun, preflightRun, resumeProjectRun, retryRunItem, startPr
 import { beginWork, endWork } from "./work-execution.js";
 import {
   activeRun,
+  addComment,
   addProductRepo,
   addWorkItemDep as addDepRow,
   countPlans,
@@ -89,6 +91,7 @@ import {
   workItemDeps,
   type Db,
   type DiscussionRow as StoreDiscussionRow,
+  type DiscussionCommentRow as StoreDiscussionCommentRow,
   type Plan as StorePlan,
   type Product as StoreProduct,
   type SaveOk,
@@ -97,6 +100,16 @@ import {
 } from "./store.js";
 
 type Ctx = Plugin.Context;
+
+const toComment = (comment: StoreDiscussionCommentRow): PlanDiscussionComment => ({
+  id: comment.id,
+  discussionID: comment.discussion_id,
+  role: comment.role,
+  sessionID: comment.session_id,
+  text: comment.text,
+  createdAt: comment.created_at,
+  ...(comment.reply_to ? { replyID: comment.reply_to } : {}),
+});
 
 const toDiscussion = (discussion: StoreDiscussionRow): PlanDiscussion => ({
   id: discussion.id,
@@ -107,6 +120,9 @@ const toDiscussion = (discussion: StoreDiscussionRow): PlanDiscussion => ({
   ...(discussion.step_id ? { stepID: discussion.step_id } : {}),
   createdAt: discussion.created_at,
   ...(discussion.resolved_at ? { resolvedAt: discussion.resolved_at } : {}),
+  ...(discussion.comments && discussion.comments.length > 0
+    ? { comments: discussion.comments.map(toComment) }
+    : {}),
 });
 
 const toPlan = (plan: StorePlan): Plan => ({
@@ -443,7 +459,31 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
 
     resolveDiscussion: async (input) => {
       const store = await requireStore();
-      const result = resolveDiscussion(store.db, { id: input.id, discussionID: input.discussionID });
+      const plan = getPlan(store.db, input.id);
+      const result = resolveDiscussion(store.db, {
+        id: input.id,
+        discussionID: input.discussionID,
+        comment: input.comment,
+        sessionID: input.sessionID ?? plan?.session_id ?? "",
+        role: "user",
+        ...(input.replyID ? { replyTo: input.replyID } : {}),
+      });
+      if (!result.ok) return fromWrite(result);
+      emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
+      return fromWrite(result);
+    },
+
+    comment: async (input) => {
+      const store = await requireStore();
+      const plan = getPlan(store.db, input.id);
+      const result = addComment(store.db, {
+        id: input.id,
+        discussionID: input.discussionID,
+        text: input.text,
+        sessionID: input.sessionID ?? plan?.session_id ?? "",
+        role: "user",
+        ...(input.replyID ? { replyTo: input.replyID } : {}),
+      });
       if (!result.ok) return fromWrite(result);
       emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
       return fromWrite(result);

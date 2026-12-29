@@ -128,7 +128,7 @@ async function nativeDb(path: string): Promise<Db> {
 /* Schema DDL (embedded; all idempotent via IF NOT EXISTS)             */
 /* ------------------------------------------------------------------ */
 
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 const BASE_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS plans (
@@ -171,6 +171,20 @@ const BASE_SCHEMA = [
     resolved_at TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_plan_discussions_plan ON plan_discussions(plan_id, created_at)`,
+  // v17 — discussion threads: the root stays in `plan_discussions.text`; every
+  // reply (argument, agreement, the closing comment) is a row here. `reply_to`
+  // points at another comment OF THE SAME THREAD (null = replying to the root);
+  // it never crosses threads, so a thread deletes in one statement.
+  `CREATE TABLE IF NOT EXISTS discussion_comments (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    reply_to TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_discussion_comments_thread ON discussion_comments(discussion_id, created_at)`,
   // v3 — work items (US-01): a work item belongs to the user's PRODUCT,
   // which groups N repositories. `work_items.product_id` is ours, NOT the
   // OpenCode project id stored in `plans.project_id`.
@@ -604,6 +618,20 @@ export type StepRow = {
 
 export type DiscussionStatus = "open" | "resolved";
 
+/** Who wrote a thread comment (v17). */
+export type CommentRole = "user" | "agent";
+
+export type DiscussionCommentRow = {
+  id: string;
+  discussion_id: string;
+  role: CommentRole;
+  session_id: string;
+  text: string;
+  created_at: string;
+  /** Parent comment of the same thread; null = replying to the root. */
+  reply_to: string | null;
+};
+
 export type DiscussionRow = {
   id: string;
   plan_id: string;
@@ -613,6 +641,8 @@ export type DiscussionRow = {
   step_id: string | null;
   created_at: string;
   resolved_at: string | null;
+  /** The thread's comments, oldest first (v17); empty when there are none. */
+  comments?: DiscussionCommentRow[];
 };
 
 export type Plan = PlanRow & {
@@ -788,7 +818,37 @@ function discussionsForPlans(db: Db, ids: readonly string[]): Map<string, Discus
     if (list) list.push(row);
     else result.set(row.plan_id, [row]);
   }
+  // attachComments mutates the rows in place; the map keeps its identity.
+  attachComments(db, [...result.values()].flat());
   return result;
+}
+
+/**
+ * Attaches each discussion's thread comments (oldest first), batched in one
+ * query. Mutates and returns the same rows.
+ */
+function attachComments(db: Db, discussions: DiscussionRow[]): DiscussionRow[] {
+  if (discussions.length === 0) return discussions;
+  const ids = discussions.map((discussion) => discussion.id);
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT id, discussion_id, role, session_id, text, created_at, reply_to
+       FROM discussion_comments
+       WHERE discussion_id IN (${placeholders})
+       ORDER BY discussion_id, created_at ASC`,
+    )
+    .all(...ids) as DiscussionCommentRow[];
+  const byThread = new Map<string, DiscussionCommentRow[]>();
+  for (const row of rows) {
+    const list = byThread.get(row.discussion_id);
+    if (list) list.push(row);
+    else byThread.set(row.discussion_id, [row]);
+  }
+  for (const discussion of discussions) {
+    discussion.comments = byThread.get(discussion.id) ?? [];
+  }
+  return discussions;
 }
 
 export type ListOptions = {
@@ -1424,7 +1484,34 @@ export type AddDiscussionInput = {
   stepID?: string | undefined;
 };
 
+export type AddCommentInput = {
+  /** The plan id the discussion belongs to. */
+  id: string;
+  discussionID: string;
+  text: string;
+  /** Provenance: the session the comment was posted from. */
+  sessionID: string;
+  /** Who wrote the comment. */
+  role: CommentRole;
+  /** Parent comment of the same thread; undefined = replying to the root. */
+  replyTo?: string | undefined;
+};
+
 export type ResolveDiscussionInput = {
+  /** The plan id. */
+  id: string;
+  discussionID: string;
+  /** The closing comment — what was agreed, done or dropped. Mandatory. */
+  comment: string;
+  /** Provenance: the session the comment was posted from. */
+  sessionID: string;
+  /** Who posts the closing comment. */
+  role: CommentRole;
+  /** Parent comment of the same thread; undefined = replying to the root. */
+  replyTo?: string | undefined;
+};
+
+export type ReopenDiscussionInput = {
   /** The plan id. */
   id: string;
   discussionID: string;
@@ -1438,12 +1525,13 @@ export function listDiscussions(db: Db, planID: string, status?: DiscussionStatu
     clauses.push("status = ?");
     params.push(status);
   }
-  return db
+  const rows = db
     .prepare(
       `SELECT id, plan_id, text, status, session_id, step_id, created_at, resolved_at
        FROM plan_discussions WHERE ${clauses.join(" AND ")} ORDER BY created_at ASC`,
     )
     .all(...params) as DiscussionRow[];
+  return attachComments(db, rows);
 }
 
 /**
@@ -1473,30 +1561,116 @@ export function addDiscussion(db: Db, input: AddDiscussionInput): SaveOk | Write
   return { ok: true, plan: updated };
 }
 
+/** Whether a comment exists inside the given thread (reply_to never crosses threads). */
+function findThreadComment(db: Db, discussionID: string, commentID: string): boolean {
+  return (
+    db
+      .prepare("SELECT 1 AS ok FROM discussion_comments WHERE id = ? AND discussion_id = ?")
+      .get(commentID, discussionID) !== undefined
+  );
+}
+
+const insertComment = (
+  db: Db,
+  discussionID: string,
+  role: CommentRole,
+  sessionID: string,
+  text: string,
+  now: string,
+  replyTo: string | null,
+): void => {
+  db.prepare(
+    `INSERT INTO discussion_comments (id, discussion_id, role, session_id, text, created_at, reply_to)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(crypto.randomUUID(), discussionID, role, sessionID, text, now, replyTo);
+};
+
 /**
- * Marks a discussion resolved. Idempotent: resolving an already-resolved
- * discussion is a no-op that returns the plan. Unknown discussion → error.
+ * Posts a comment in an OPEN discussion thread (mid-thread): the thread grows
+ * until `resolveDiscussion` posts the closing comment. Does not touch the plan
+ * status. `replyTo` must be a comment of the same thread.
+ */
+export function addComment(db: Db, input: AddCommentInput): SaveOk | WriteError {
+  const plan = getPlan(db, input.id);
+  if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
+  const discussion = db
+    .prepare("SELECT id, status FROM plan_discussions WHERE id = ? AND plan_id = ?")
+    .get(input.discussionID, plan.id) as { id?: string; status?: string } | undefined;
+  if (!discussion) return { ok: false, error: `discussão não encontrada: ${input.discussionID}` };
+  if (discussion.status === "resolved") {
+    return { ok: false, error: "discussão resolvida; reabra-a no painel para comentar de novo" };
+  }
+  const text = input.text.trim();
+  if (!text) return { ok: false, error: "o comentário não pode ser vazio" };
+  if (input.replyTo && !findThreadComment(db, input.discussionID, input.replyTo)) {
+    return { ok: false, error: `comentário de referência não encontrado no fio: ${input.replyTo}` };
+  }
+  const now = nowTimestamp();
+  try {
+    transaction(db, () => {
+      insertComment(db, input.discussionID, input.role, input.sessionID, text, now, input.replyTo ?? null);
+      db.prepare("UPDATE plans SET updated_at = ? WHERE id = ?").run(now, plan.id);
+    });
+  } catch (error) {
+    return { ok: false, error: reason(error) };
+  }
+  const updated = getPlan(db, plan.id);
+  if (!updated) return { ok: false, error: "comentário postado, mas o plano não pôde ser lido de volta" };
+  return { ok: true, plan: updated };
+}
+
+/**
+ * Resolves a discussion by POSTING THE CLOSING COMMENT: the comment IS the
+ * outcome (what was agreed, done or dropped) — no typed outcome, the thread
+ * carries it. Idempotent: re-resolving an already-resolved discussion UPDATES
+ * the closing comment (the thread's last comment; mid-thread comments are
+ * refused on resolved discussions, so the last one is always the closing).
+ * Unknown discussion → error. `replyTo` must be a comment of the same thread.
  */
 export function resolveDiscussion(db: Db, input: ResolveDiscussionInput): SaveOk | WriteError {
   const plan = getPlan(db, input.id);
   if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
-  const existing = db
+  const discussion = db
     .prepare("SELECT id, status FROM plan_discussions WHERE id = ? AND plan_id = ?")
     .get(input.discussionID, plan.id) as { id?: string; status?: string } | undefined;
-  if (!existing) return { ok: false, error: `discussão não encontrada: ${input.discussionID}` };
-  if (existing.status === "open") {
-    const now = nowTimestamp();
-    try {
-      transaction(db, () => {
+  if (!discussion) return { ok: false, error: `discussão não encontrada: ${input.discussionID}` };
+  const comment = input.comment.trim();
+  if (!comment) return { ok: false, error: "o comentário de fechamento não pode ser vazio" };
+  if (input.replyTo && !findThreadComment(db, input.discussionID, input.replyTo)) {
+    return { ok: false, error: `comentário de referência não encontrado no fio: ${input.replyTo}` };
+  }
+  const now = nowTimestamp();
+  try {
+    transaction(db, () => {
+      if (discussion.status === "resolved") {
+        // Re-resolve updates the closing comment instead of appending a new one.
+        const last = db
+          .prepare(
+            `SELECT id FROM discussion_comments WHERE discussion_id = ?
+             ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+          )
+          .get(input.discussionID) as { id?: string } | undefined;
+        if (last) {
+          db.prepare("UPDATE discussion_comments SET text = ?, reply_to = ? WHERE id = ?").run(
+            comment,
+            input.replyTo ?? null,
+            last.id,
+          );
+        } else {
+          // A resolved discussion without comments (legacy v16 rows): seed one.
+          insertComment(db, input.discussionID, input.role, input.sessionID, comment, now, input.replyTo ?? null);
+        }
+      } else {
+        insertComment(db, input.discussionID, input.role, input.sessionID, comment, now, input.replyTo ?? null);
         db.prepare("UPDATE plan_discussions SET status = 'resolved', resolved_at = ? WHERE id = ?").run(
           now,
           input.discussionID,
         );
-        db.prepare("UPDATE plans SET updated_at = ? WHERE id = ?").run(now, plan.id);
-      });
-    } catch (error) {
-      return { ok: false, error: reason(error) };
-    }
+      }
+      db.prepare("UPDATE plans SET updated_at = ? WHERE id = ?").run(now, plan.id);
+    });
+  } catch (error) {
+    return { ok: false, error: reason(error) };
   }
   const updated = getPlan(db, plan.id);
   if (!updated) return { ok: false, error: "discussão atualizada, mas o plano não pôde ser lido de volta" };
@@ -1508,7 +1682,7 @@ export function resolveDiscussion(db: Db, input: ResolveDiscussionInput): SaveOk
  * to `open`, resolved_at cleared. Idempotent: reopening an already-open
  * discussion is a no-op that returns the plan. Unknown discussion → error.
  */
-export function reopenDiscussion(db: Db, input: ResolveDiscussionInput): SaveOk | WriteError {
+export function reopenDiscussion(db: Db, input: ReopenDiscussionInput): SaveOk | WriteError {
   const plan = getPlan(db, input.id);
   if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
   const existing = db
@@ -1538,6 +1712,18 @@ export function deletePlan(db: Db, id: string): DeleteOk | WriteError {
   if (!plan) return { ok: false, error: `plano não encontrado: ${id}` };
   try {
     transaction(db, () => {
+      const discussionIds = db
+        .prepare("SELECT id FROM plan_discussions WHERE plan_id = ?")
+        .all(id) as Array<{ id: string }>;
+      if (discussionIds.length > 0) {
+        // Threads die with the plan: comments never cross threads, so one
+        // statement clears them all.
+        const placeholders = discussionIds.map(() => "?").join(",");
+        db.prepare(
+          `DELETE FROM discussion_comments WHERE discussion_id IN (${placeholders})`,
+        ).run(...discussionIds.map((discussion) => discussion.id));
+      }
+      db.prepare("DELETE FROM plan_discussions WHERE plan_id = ?").run(id);
       db.prepare("DELETE FROM plan_steps WHERE plan_id = ?").run(id);
       db.prepare("DELETE FROM plan_touches WHERE plan_id = ?").run(id);
       db.prepare("DELETE FROM plans WHERE id = ?").run(id);
@@ -1594,18 +1780,56 @@ export function renderPlanFull(plan: Plan): string {
   if (plan.steps.length > 0) {
     lines.push("", "Legenda: [x] done · [~] doing · [ ] todo");
   }
-  // Open discussions are the point of the section; resolved ones stay in the
-  // GUI (collapsed) and are never re-surfaced to the agent here.
-  const openDiscussions = (plan.discussions ?? []).filter((discussion) => discussion.status === "open");
-  if (openDiscussions.length > 0) {
-    lines.push("", "Discussões abertas:");
-    for (const discussion of openDiscussions) {
+  // The full threads reach the agent: root + comments (role, provenance
+  // session, timestamp), each comment mentioning its parent by an ~80-char
+  // excerpt so every line is self-contained. Open first, resolved after — the
+  // status is an ordering filter only, the outcome lives in the closing
+  // comment. The post-compaction tail stays root-only (prefix cost).
+  const discussions = plan.discussions ?? [];
+  if (discussions.length > 0) {
+    const open = discussions.filter((discussion) => discussion.status === "open");
+    const resolved = discussions.filter((discussion) => discussion.status === "resolved");
+    lines.push("", "Discussões:");
+    for (const discussion of [...open, ...resolved]) {
       const where = discussion.step_id ? ` [passo ${discussion.step_id}]` : "";
-      lines.push(`- (${discussion.id})${where} ${discussion.text}`);
+      const state =
+        discussion.status === "resolved"
+          ? `resolvida ${discussion.resolved_at ?? ""}`.trimEnd()
+          : "aberta";
+      lines.push(`- (${discussion.id})${where} ${state}`);
+      lines.push(
+        `    - raiz · ${shortSession(discussion.session_id)} · ${discussion.created_at}: ${discussion.text}`,
+      );
+      for (const comment of discussion.comments ?? []) {
+        // Every comment is self-contained: it mentions its parent (the root
+        // when reply_to is null), so the agent can cite precisely even in
+        // branched threads.
+        const mention = ` [responde: "${mentionExcerpt(discussion, comment.reply_to)}"]`;
+        lines.push(
+          `    - [${comment.role} · ${shortSession(comment.session_id)} · ${comment.created_at}]${mention} ${comment.text}`,
+        );
+      }
     }
-    lines.push("Resolva com plans.resolveDiscussion (id + discussionID).");
+    if (open.length > 0) {
+      lines.push("Resolva com plans.resolveDiscussion (id + discussionID + comentário).");
+    }
   }
   return lines.join("\n");
+}
+
+const MENTION_CHARS = 80;
+
+/** Session ids are long; the render keeps a stable short prefix. */
+function shortSession(sessionID: string): string {
+  return sessionID.length > 12 ? sessionID.slice(0, 12) : sessionID;
+}
+
+/** The parent's text (root or comment) clipped to an ~80-char, single-line excerpt. */
+function mentionExcerpt(discussion: DiscussionRow, replyTo: string | null | undefined): string {
+  const parent =
+    (discussion.comments ?? []).find((comment) => comment.id === replyTo)?.text ?? discussion.text;
+  const oneLine = parent.replace(/\s+/g, " ").trim();
+  return oneLine.length > MENTION_CHARS ? `${oneLine.slice(0, MENTION_CHARS)}…` : oneLine;
 }
 
 export type DoctorServer = {

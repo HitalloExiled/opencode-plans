@@ -35,6 +35,22 @@ interface PlanStep {
 
 type DiscussionStatus = "open" | "resolved";
 
+/** Who wrote a thread comment. */
+type DiscussionCommentRole = "user" | "agent";
+
+/** One comment of a discussion thread; `replyID` points at another comment of the same thread. */
+interface PlanDiscussionComment {
+  id: string;
+  discussionID: string;
+  role: DiscussionCommentRole;
+  /** Session the comment was posted from (provenance). */
+  sessionID: string;
+  text: string;
+  createdAt: string;
+  /** Parent comment; undefined = replying to the root. */
+  replyID?: string | undefined;
+}
+
 /** An open discussion recorded against a plan; survives compaction and switches. */
 interface PlanDiscussion {
   id: string;
@@ -47,6 +63,8 @@ interface PlanDiscussion {
   stepID?: string | undefined;
   createdAt: string;
   resolvedAt?: string | undefined;
+  /** The thread's comments, oldest first. */
+  comments?: readonly PlanDiscussionComment[] | undefined;
 }
 
 interface Plan {
@@ -512,7 +530,21 @@ interface PlansRpcClient {
   update(input: unknown): Promise<PlanResult>;
   setPlanWorkItem(input: SetPlanWorkItemInput): Promise<OpResult>;
   setStep(input: unknown): Promise<PlanResult>;
-  resolveDiscussion(input: { id: string; discussionID: string }): Promise<PlanResult>;
+  resolveDiscussion(input: {
+    id: string;
+    discussionID: string;
+    /** Closing comment: what was agreed, done or dropped. */
+    comment: string;
+    replyID?: string | undefined;
+    sessionID?: string | undefined;
+  }): Promise<PlanResult>;
+  comment(input: {
+    id: string;
+    discussionID: string;
+    text: string;
+    replyID?: string | undefined;
+    sessionID?: string | undefined;
+  }): Promise<PlanResult>;
   reopenDiscussion(input: { id: string; discussionID: string }): Promise<PlanResult>;
   remove(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;
   move(input: unknown, opts?: RpcCallOptions): Promise<PlanResult>;

@@ -9,8 +9,9 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
 
 - **Tools** — persisted plans under the `plans` namespace (`plans.save`,
   `plans.list`, `plans.get`, `plans.progress`, `plans.status`,
-  `plans.addDiscussion`, `plans.resolveDiscussion`, `plans.delete`,
-  `plans.doctor`). Defined in `plans.ts`, registered in `index.ts`.
+  `plans.addDiscussion`, `plans.comment`, `plans.resolveDiscussion`,
+  `plans.delete`, `plans.doctor`). Defined in `plans.ts`, registered in
+  `index.ts`.
 - **GUI** — a Psychoscript side panel + global overlay (`./gui-experimental`):
   a single CJS bundle (`gui/dist/init.js`) built by **esbuild** from `src/gui/*.ts`.
   Entry `src/gui/init.ts` → `defineWindow`; registered in the desktop app.
@@ -243,15 +244,27 @@ test/                    bun tests
 - **One `doing` step per plan.** `setStep` resets any other `doing` step to
   `todo` in the same transaction; keep that invariant when touching the store.
 - **Open discussions are a plan entity, not body text.** `plan_discussions`
-  (schema v16) stores structured open questions attached to a plan
-  (`plans.addDiscussion` / `plans.resolveDiscussion`, provenance = session +
-  step). They survive compaction and agent switches: open ones go to the
-  post-compaction `<plans-context>` tail and the `EXECUTOR_FLOW` line;
-  `renderPlanFull` carries a "Discussões abertas" section and
-  `renderPlanSummary` a badge. Both tools reject plans from another session
-  (like `update`); the GUI `resolveDiscussion` RPC has no session rejection —
-  the user acts explicitly. `plans.status` `done` with open discussions
-  **warns** (never blocks); the badge keeps them visible.
+  (schema v16) + `discussion_comments` (v17) store the question and its thread:
+  every comment carries `role` (user|agent), `session_id` and a nullable
+  `reply_to` (null = answers the root). `plans.addDiscussion` opens one;
+  `plans.comment` posts a mid-thread comment; `plans.resolveDiscussion` **is**
+  a comment — the closing one (comment mandatory; re-resolving updates the
+  thread's last comment, so the last comment is always the closing one).
+  Provenance = session + step; tools reject plans from another session (like
+  `update`), the GUI RPCs have no session rejection — the user acts explicitly.
+  They survive compaction and agent switches: `renderPlanFull` carries a
+  "Discussões" section with the FULL thread (open first, resolved after) where
+  every comment line mentions its parent (`[responde: "~80-char excerpt"]`, the
+  root when `reply_to` is null) so the record is self-explanatory; the
+  post-compaction tail and the `EXECUTOR_FLOW` line carry the ROOTS only;
+  `renderPlanSummary` a badge. The GUI renders the thread as a tree (reply to
+  the root sits one level under it; indent via `pl`, never `ml` with `w: full`
+  — margin overflows and clips the right-aligned actions) with the reply
+  action revealed on hover of the message (message box = `focusable` +
+  `onHover` state; the host reveals nothing declaratively — see notes #531).
+  `plans.status` `done` with open discussions **warns** (never blocks); the
+  badge keeps them visible. `deletePlan` cascades discussions + comments in
+  one transaction.
 - **Moving a plan is a user action.** The GUI calls the `move` RPC to move a
   project plan into the active session; tools must not move plans.
 - **The global list is ordered by project; the panel is not.** `orderPlans`

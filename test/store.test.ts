@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 const { DatabaseSync } = (await import("node:sqlite")) as any;
 
 import {
+  addComment,
   addDiscussion,
   countPlans,
   createProduct,
@@ -358,6 +359,70 @@ describe("plan lifecycle", () => {
     expect(rendered).toContain("## Passos");
     expect(rendered).not.toContain("<!-- plans:steps -->");
     expect(rendered.match(/## Passos/g)).toHaveLength(1);
+  });
+
+  test("renderPlanFull returns the full threads: root, comments, mentions, outcomes", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, {
+      id: created.plan.id,
+      text: "o botão está desalinhado",
+      sessionID: "ses_aaaaaaaaaaaa",
+      stepID: "s1",
+    });
+    const [first] = listDiscussions(db, created.plan.id);
+    if (!first) throw new Error("discussion not recorded");
+    addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "alinhamento corrigido",
+      sessionID: "ses_bbbbbbbbbbbb",
+      role: "agent",
+    });
+    const rootComment = listDiscussions(db, created.plan.id)[0]?.comments?.[0];
+    if (!rootComment) throw new Error("comment not recorded");
+    addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "conferido no desktop",
+      sessionID: "ses_cccccccccccc",
+      role: "user",
+      replyTo: rootComment.id,
+    });
+
+    const plan = getPlan(db, created.plan.id);
+    if (!plan) throw new Error("plan not found");
+    const rendered = renderPlanFull(plan);
+    expect(rendered).toContain("Discussões:");
+    expect(rendered).toContain(`(${first.id})`);
+    expect(rendered).toContain("[passo s1]");
+    expect(rendered).toContain("aberta");
+    expect(rendered).toContain("raiz · ses_aaaaaaaa");
+    expect(rendered).toContain("[agent · ses_bbbbbbbb");
+    expect(rendered).toContain("alinhamento corrigido");
+    // Every comment is self-contained: root-level comments mention the root,
+    // replies mention their parent.
+    expect(rendered).toContain(`[responde: "o botão está desalinhado"]`);
+    expect(rendered).toContain(`[responde: "alinhamento corrigido"]`);
+    expect(rendered).toContain("conferido no desktop");
+    expect(rendered).toContain("Resolva com plans.resolveDiscussion");
+
+    // Resolve: the closing comment becomes the outcome; the thread stays visible.
+    resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "comportamento intencional",
+      sessionID: "ses_dddddddddddd",
+      role: "user",
+    });
+    const resolved = getPlan(db, created.plan.id);
+    if (!resolved) throw new Error("plan not found");
+    const renderedResolved = renderPlanFull(resolved);
+    expect(renderedResolved).toContain("resolvida");
+    expect(renderedResolved).toContain("comportamento intencional");
+    // No open discussions left: the resolve hint is gone.
+    expect(renderedResolved).not.toContain("Resolva com plans.resolveDiscussion");
   });
 
   test("setStep keeps a single doing step per plan", () => {
@@ -889,29 +954,44 @@ describe("setPlanStatus", () => {
   });
 });
 
-describe("plan_discussions schema (v16)", () => {
-  test("a fresh database is at schema 16 with the discussions table", () => {
+describe("plan_discussions schema (v16) + discussion_comments (v17)", () => {
+  test("a fresh database is at schema 17 with the discussions table and the comments table", () => {
     const db = open();
-    expect(SCHEMA_VERSION).toBe(16);
-    expect(schemaVersion(db)).toBe(16);
+    expect(SCHEMA_VERSION).toBe(17);
+    expect(schemaVersion(db)).toBe(17);
     // The table exists and is queryable.
     expect(listDiscussions(db, "nope")).toEqual([]);
+    const comments = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'discussion_comments'")
+      .get() as { name?: string } | undefined;
+    expect(comments?.name).toBe("discussion_comments");
   });
 
-  test("initSchema is idempotent and re-creates a missing discussions table", () => {
+  test("initSchema is idempotent and re-creates missing discussion tables", () => {
     const db = open();
-    // Simulate a database that predates v16: drop the table and the version,
+    // Simulate a database that predates v17: drop the tables and the version,
     // then re-run initSchema (the path an existing plans.db takes on upgrade).
     db.prepare("DROP TABLE plan_discussions").run();
+    db.prepare("DROP TABLE discussion_comments").run();
     db.prepare("PRAGMA user_version = 15").run();
     initSchema(db);
-    expect(schemaVersion(db)).toBe(16);
-    // The table is back and usable.
+    expect(schemaVersion(db)).toBe(17);
+    // The tables are back and usable.
     const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
     if (!created.ok) throw new Error(created.error);
     const added = addDiscussion(db, { id: created.plan.id, text: "why?", sessionID: "s1" });
     if (!added.ok) throw new Error(added.error);
     expect(listDiscussions(db, created.plan.id)).toHaveLength(1);
+  });
+
+  test("a v16 database upgrades in place: comments table appears, data untouched", () => {
+    const db = open();
+    // A database stamped at v16 but already carrying v17 tables (BASE_SCHEMA is
+    // applied before the version check): re-running initSchema is a no-op on data.
+    db.prepare("PRAGMA user_version = 16").run();
+    initSchema(db);
+    expect(schemaVersion(db)).toBe(17);
+    expect(listDiscussions(db, "nope")).toEqual([]);
   });
 });
 
@@ -973,13 +1053,23 @@ describe("plan discussions", () => {
     const first = listDiscussions(db, created.plan.id)[0];
     if (!first) throw new Error("discussion not recorded");
 
-    const resolved = resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    const resolved = resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "Combinamos usar o worktree.",
+      sessionID: "s1",
+      role: "agent",
+    });
     if (!resolved.ok) throw new Error(resolved.error);
 
     expect(listDiscussions(db, created.plan.id, "open")).toHaveLength(0);
     const all = listDiscussions(db, created.plan.id);
     expect(all[0]?.status).toBe("resolved");
     expect(all[0]?.resolved_at).toBeTruthy();
+    // The closing comment IS the outcome, living in the thread.
+    expect(all[0]?.comments).toHaveLength(1);
+    expect(all[0]?.comments?.[0]?.text).toBe("Combinamos usar o worktree.");
+    expect(all[0]?.comments?.[0]?.role).toBe("agent");
   });
 
   test("resolveDiscussion is idempotent and rejects unknown ids", () => {
@@ -991,13 +1081,92 @@ describe("plan discussions", () => {
     const first = listDiscussions(db, created.plan.id)[0];
     if (!first) throw new Error("discussion not recorded");
 
-    resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
-    const again = resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
-    expect(again.ok).toBe(true); // already resolved: no-op
+    resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "v1: deixamos pra lá",
+      sessionID: "s1",
+      role: "agent",
+    });
+    // Re-resolving UPDATES the closing comment instead of appending another.
+    const again = resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "v2: decisão — fazer via espelho",
+      sessionID: "s1",
+      role: "agent",
+    });
+    expect(again.ok).toBe(true);
     expect(listDiscussions(db, created.plan.id, "resolved")).toHaveLength(1);
+    const thread = listDiscussions(db, created.plan.id)[0];
+    expect(thread?.comments).toHaveLength(1);
+    expect(thread?.comments?.[0]?.text).toBe("v2: decisão — fazer via espelho");
 
-    const missing = resolveDiscussion(db, { id: created.plan.id, discussionID: "nope" });
+    const missing = resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: "nope",
+      comment: "x",
+      sessionID: "s1",
+      role: "agent",
+    });
     expect(missing.ok).toBe(false);
+  });
+
+  test("resolveDiscussion requires the closing comment and a thread-local replyTo", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+
+    const empty = resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "   ",
+      sessionID: "s1",
+      role: "agent",
+    });
+    expect(empty.ok).toBe(false);
+
+    const badReply = resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "x",
+      sessionID: "s1",
+      role: "agent",
+      replyTo: "nope",
+    });
+    expect(badReply.ok).toBe(false);
+    // Still open: nothing was written.
+    expect(listDiscussions(db, created.plan.id, "open")).toHaveLength(1);
+  });
+
+  test("re-resolving a legacy resolved discussion (no comments) seeds the closing comment", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "question", sessionID: "s1" });
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+    // Simulate a v16 row resolved before the thread existed.
+    db.prepare("UPDATE plan_discussions SET status = 'resolved', resolved_at = ? WHERE id = ?").run(
+      "2026-12-28T21:08:00.000Z",
+      first.id,
+    );
+
+    const seeded = resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "backfill: alignment fixed",
+      sessionID: "s1",
+      role: "user",
+    });
+    expect(seeded.ok).toBe(true);
+    const thread = listDiscussions(db, created.plan.id)[0];
+    expect(thread?.comments).toHaveLength(1);
+    expect(thread?.comments?.[0]?.text).toBe("backfill: alignment fixed");
+    expect(thread?.comments?.[0]?.role).toBe("user");
   });
 
   test("reopenDiscussion marks it open again and clears resolved_at", () => {
@@ -1009,7 +1178,13 @@ describe("plan discussions", () => {
     const first = listDiscussions(db, created.plan.id)[0];
     if (!first) throw new Error("discussion not recorded");
 
-    resolveDiscussion(db, { id: created.plan.id, discussionID: first.id });
+    resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "comportamento intencional",
+      sessionID: "s1",
+      role: "agent",
+    });
     const reopened = reopenDiscussion(db, { id: created.plan.id, discussionID: first.id });
     if (!reopened.ok) throw new Error(reopened.error);
 
@@ -1057,5 +1232,158 @@ describe("plan discussions", () => {
     const listed = listPlans(db);
     const found = listed.find((plan) => plan.id === created.plan.id);
     expect(found?.discussions).toHaveLength(1);
+  });
+});
+
+describe("discussion threads (v17)", () => {
+  test("addComment grows the thread with role, provenance and reply_to", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "o botão está desalinhado", sessionID: "s1" });
+    const first = listDiscussions(db, created.plan.id)[0];
+    if (!first) throw new Error("discussion not recorded");
+
+    // reply_to = null means "replying to the root".
+    const root = addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "alinhamento corrigido",
+      sessionID: "s1",
+      role: "agent",
+    });
+    if (!root.ok) throw new Error(root.error);
+    const rootComment = listDiscussions(db, created.plan.id)[0]?.comments?.[0];
+    if (!rootComment) throw new Error("comment not recorded");
+    expect(rootComment.reply_to).toBeNull();
+
+    // A second comment answers the first one by id.
+    const nested = addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "conferido no desktop",
+      sessionID: "s2",
+      role: "user",
+      replyTo: rootComment.id,
+    });
+    if (!nested.ok) throw new Error(nested.error);
+    const thread = listDiscussions(db, created.plan.id)[0];
+    expect(thread?.comments).toHaveLength(2);
+    expect(thread?.comments?.[0]?.text).toBe("alinhamento corrigido");
+    expect(thread?.comments?.[0]?.role).toBe("agent");
+    expect(thread?.comments?.[1]?.reply_to).toBe(rootComment.id);
+    expect(thread?.comments?.[1]?.role).toBe("user");
+    expect(thread?.comments?.[1]?.session_id).toBe("s2");
+    // getPlan embeds the thread too.
+    const plan = getPlan(db, created.plan.id);
+    expect(plan?.discussions?.[0]?.comments).toHaveLength(2);
+  });
+
+  test("addComment rejects empty text, unknown discussion, resolved threads and foreign reply_to", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "question one", sessionID: "s1" });
+    addDiscussion(db, { id: created.plan.id, text: "question two", sessionID: "s1" });
+    const discussions = listDiscussions(db, created.plan.id);
+    const first = discussions[0];
+    const second = discussions[1];
+    if (!first || !second) throw new Error("discussions not recorded");
+
+    const empty = addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "  ",
+      sessionID: "s1",
+      role: "agent",
+    });
+    expect(empty.ok).toBe(false);
+
+    const missing = addComment(db, {
+      id: created.plan.id,
+      discussionID: "nope",
+      text: "x",
+      sessionID: "s1",
+      role: "agent",
+    });
+    expect(missing.ok).toBe(false);
+
+    // reply_to never crosses threads: a comment id from ANOTHER discussion is refused.
+    addComment(db, {
+      id: created.plan.id,
+      discussionID: second.id,
+      text: "comment of the second thread",
+      sessionID: "s1",
+      role: "agent",
+    });
+    const secondComment = listDiscussions(db, created.plan.id)[1]?.comments?.[0];
+    if (!secondComment) throw new Error("second-thread comment not recorded");
+    const cross = addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "x",
+      sessionID: "s1",
+      role: "agent",
+      replyTo: secondComment.id,
+    });
+    expect(cross.ok).toBe(false);
+
+    // A resolved thread refuses mid-thread comments (reopen first).
+    resolveDiscussion(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      comment: "fechado",
+      sessionID: "s1",
+      role: "agent",
+    });
+    const onResolved = addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "mais um",
+      sessionID: "s1",
+      role: "agent",
+    });
+    expect(onResolved.ok).toBe(false);
+  });
+
+  test("threads of different discussions stay separate and delete with the plan", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    addDiscussion(db, { id: created.plan.id, text: "question one", sessionID: "s1" });
+    addDiscussion(db, { id: created.plan.id, text: "question two", sessionID: "s1" });
+    const discussions = listDiscussions(db, created.plan.id);
+    const first = discussions[0];
+    const second = discussions[1];
+    if (!first || !second) throw new Error("discussions not recorded");
+    addComment(db, {
+      id: created.plan.id,
+      discussionID: first.id,
+      text: "answer one",
+      sessionID: "s1",
+      role: "agent",
+    });
+    addComment(db, {
+      id: created.plan.id,
+      discussionID: second.id,
+      text: "answer two",
+      sessionID: "s1",
+      role: "user",
+    });
+
+    const deleted = deletePlan(db, created.plan.id);
+    expect(deleted.ok).toBe(true);
+    // No orphan rows: discussions and their comments are gone with the plan.
+    const orphanDiscussions = db
+      .prepare("SELECT COUNT(*) AS n FROM plan_discussions WHERE plan_id = ?")
+      .get(created.plan.id) as { n?: number };
+    const orphanComments = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM discussion_comments WHERE discussion_id IN
+         (SELECT id FROM plan_discussions)`,
+      )
+      .get() as { n?: number };
+    expect(orphanDiscussions?.n).toBe(0);
+    expect(orphanComments?.n).toBe(0);
   });
 });

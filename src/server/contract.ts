@@ -27,6 +27,22 @@ export type PlanStep = {
 
 export type DiscussionStatus = "open" | "resolved";
 
+/** Who wrote a thread comment. */
+export type CommentRole = "user" | "agent";
+
+/** One comment of a discussion thread (v17); `replyID` points at another comment of the same thread. */
+export type PlanDiscussionComment = {
+  id: string;
+  discussionID: string;
+  role: CommentRole;
+  /** Session the comment was posted from (provenance). */
+  sessionID: string;
+  text: string;
+  createdAt: string;
+  /** Parent comment; undefined = replying to the root. */
+  replyID?: string | undefined;
+};
+
 /** An open discussion recorded against a plan; survives compaction and switches. */
 export type PlanDiscussion = {
   id: string;
@@ -39,6 +55,8 @@ export type PlanDiscussion = {
   stepID?: string | undefined;
   createdAt: string;
   resolvedAt?: string | undefined;
+  /** The thread's comments, oldest first (v17). */
+  comments?: readonly PlanDiscussionComment[] | undefined;
 };
 
 export type Plan = {
@@ -327,6 +345,21 @@ export const discussionStatusSchema = Schema.Union([
   Schema.Literal("resolved"),
 ]);
 
+const commentRoleSchema = Schema.Union([
+  Schema.Literal("user"),
+  Schema.Literal("agent"),
+]);
+
+export const planDiscussionCommentSchema = Schema.Struct({
+  id: Schema.String,
+  discussionID: Schema.String,
+  role: commentRoleSchema,
+  sessionID: Schema.String,
+  text: Schema.String,
+  createdAt: Schema.String,
+  replyID: optString,
+});
+
 export const planDiscussionSchema = Schema.Struct({
   id: Schema.String,
   planID: Schema.String,
@@ -336,6 +369,7 @@ export const planDiscussionSchema = Schema.Struct({
   stepID: optString,
   createdAt: Schema.String,
   resolvedAt: optString,
+  comments: Schema.optional(Schema.Array(planDiscussionCommentSchema)),
 });
 
 export const planSchema = Schema.Struct({
@@ -703,6 +737,27 @@ export const stepInputSchema = Schema.Struct({
 export const resolveDiscussionInputSchema = Schema.Struct({
   id: Schema.String,
   discussionID: Schema.String,
+  /** The closing comment — what was agreed, done or dropped. */
+  comment: Schema.String,
+  /** Parent comment of the same thread. */
+  replyID: optString,
+  /** Session the comment was posted from; falls back to the plan's session. */
+  sessionID: optString,
+});
+
+export const commentInputSchema = Schema.Struct({
+  id: Schema.String,
+  discussionID: Schema.String,
+  text: Schema.String,
+  /** Parent comment of the same thread. */
+  replyID: optString,
+  /** Session the comment was posted from; falls back to the plan's session. */
+  sessionID: optString,
+});
+
+export const reopenDiscussionInputSchema = Schema.Struct({
+  id: Schema.String,
+  discussionID: Schema.String,
 });
 
 export const removeInputSchema = Schema.Struct({
@@ -955,8 +1010,12 @@ export const PlansRpc = Rpc.define({
       input: Schema.toStandardSchemaV1(resolveDiscussionInputSchema),
       output: Schema.toStandardSchemaV1(planResultSchema),
     },
+    comment: {
+      input: Schema.toStandardSchemaV1(commentInputSchema),
+      output: Schema.toStandardSchemaV1(planResultSchema),
+    },
     reopenDiscussion: {
-      input: Schema.toStandardSchemaV1(resolveDiscussionInputSchema),
+      input: Schema.toStandardSchemaV1(reopenDiscussionInputSchema),
       output: Schema.toStandardSchemaV1(planResultSchema),
     },
     remove: {
