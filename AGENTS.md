@@ -273,7 +273,18 @@ test/                    bun tests
   The closing comment (the thread's last, always the closing one) is
   **highlighted** in the GUI: success-tone tag ("Fechado"/"Closed") +
   full-contrast medium text inside a resolved thread (user request
-  2026-12-29).
+  2026-12-29). **Per-branch collapse** is triggered by pressing the WHOLE
+  highlighted message line — there is no chevron (user feedback 2026-12-29: a
+  tiny chevron was hard to hit and "didn't work at every level"). A comment
+  WITH replies toggles its branch (`collapsedComments` Set); the ROOT
+  discussion line toggles the whole thread (`collapsedThreads` Set). Both are
+  in-memory, default expanded — same pattern as `expandedDiscussions`.
+  Collapsing hides the descendants in the grouped walk and shows a small
+  **count chip** of the hidden replies — the notes `tagChips` pattern
+  (`badge`, compact muted tag), never a text label. The composer sits OUTSIDE
+  the pressable line so typing never toggles; the nested reply/resolve/reopen
+  buttons stop propagation. Resolved (read-only) threads collapse too.
+  GUI-only: `plans.get` still renders the full thread.
   `plans.status` `done` with open discussions **warns** (never blocks); the
   badge keeps them visible. `deletePlan` cascades discussions + comments in
   one transaction.
