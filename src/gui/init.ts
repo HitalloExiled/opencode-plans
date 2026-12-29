@@ -3,7 +3,7 @@
  *
  * The panel shows the routed session's plans (scoped like the legacy panel).
  * The overlay is the global surface the legacy mounted on window.bottom: the
- * header pill (Produtos | Planos) opens it on a screen; its server picker
+ * sidebar entries (Products | Plans) open it on a screen; its server picker
  * chooses whose plans.db loads (persisted across windows, falling back to the
  * window's server); the work screen (work.ts) and the plans screen (body.ts in
  * modal mode) share the bodies with the panel.
@@ -27,7 +27,7 @@
  * (types.d.ts).
  */
 import { defineWindow } from "@opencode/plugin";
-import { button, col, icon, row, select, text } from "@opencode/ui";
+import { col, icon, row, select, text } from "@opencode/ui";
 
 import { createRpc } from "./rpc";
 import { createExecution } from "./execution";
@@ -518,7 +518,7 @@ module.exports = defineWindow((ctx) => {
   // The project/location menu entry: a row that opens the side panel. The
   // host mounts the slot inside the menu, only while it is open. Plans keep
   // ONE entry (legacy parity): products live in the overlay's work screen,
-  // which the header pill opens.
+  // which the sidebar entries open.
   const MENU_ROW = Object.freeze({
     w: "full",
     gap: 8,
@@ -549,34 +549,49 @@ module.exports = defineWindow((ctx) => {
       ),
   });
 
-  // The header pill: the two-segment selector (Produtos | Planos) in the
-  // timeline's title row. Clicking a segment opens the overlay on that
-  // screen; with it open, the segment moves the body.
+  // Sidebar entries: rows in the sidebar's section group (sidebar.section —
+  // above the built-in items) that open the overlay on each screen. They
+  // replace the header pill (the title row stays clean). sidebar.header was
+  // tried first but the host renders a single entry there (measured on the
+  // desktop 2.6.7), so the entries live in the section group.
   ctx.AddSlot({
-    id: "header-pill",
-    at: "session.header",
-    order: -10,
-    render: (view, props) => {
-      if (props.active !== true) return null;
-      overlaySig.Version();
-      const entries: { mode: "work" | "plans"; label: string }[] = [
-        { mode: "work", label: T("menu.product") },
-        { mode: "plans", label: T("menu.plans") },
-      ];
-      return row(
-        { gap: 4, align: "center" },
-        { key: "plans-header-pill", label: T("page.title") },
-        entries.map((entry) =>
-          button({
-            key: `plans-pill-${entry.mode}`,
-            text: entry.label,
-            size: "small",
-            variant: overlayMode === entry.mode ? "neutral" : "ghost-muted",
-            onPress: view.Handler(() => openOverlay(entry.mode, true)),
-          }),
-        ),
-      );
-    },
+    id: "plans-sidebar-products",
+    at: "sidebar.section",
+    render: (view) =>
+      row(
+        MENU_ROW,
+        {
+          key: "plans-sidebar-products",
+          focusable: true,
+          label: T("menu.product"),
+          help: T("sidebar.help"),
+          onPress: view.Handler(() => openOverlay("work", true)),
+        },
+        [
+          icon("product", { size: 14, color: "text-weak" }),
+          text(T("menu.product"), { size: 13, color: "text-base" }),
+        ],
+      ),
+  });
+
+  ctx.AddSlot({
+    id: "plans-sidebar-plans",
+    at: "sidebar.section",
+    render: (view) =>
+      row(
+        MENU_ROW,
+        {
+          key: "plans-sidebar-plans",
+          focusable: true,
+          label: T("menu.plans"),
+          help: T("sidebar.help"),
+          onPress: view.Handler(() => openOverlay("plans", true)),
+        },
+        [
+          icon("checklist", { size: 14, color: "text-weak" }),
+          text(T("menu.plans"), { size: 13, color: "text-base" }),
+        ],
+      ),
   });
 
   /* ---------- load triggers ---------- */

@@ -276,6 +276,11 @@ test/                    bun tests
   (`ctx.sessions.current()`) and `runPlan` moves the plan into it when it came
   from another one, falling back to the plan's own session when there is no
   current session.
+- **The sidebar entry is a `sidebar.section` slot.** The Products and Plans rows
+  sit in the sidebar's section group (above the built-in items) and open the
+  overlay on their screen through the same `openOverlay`. `sidebar.header` was
+  the first idea but the host renders a single entry there (measured on the
+  desktop 2.6.7), so the entries live in the section group.
 - **The entry is a `session.location.menu` slot; the overlay is a `Dialog`.**
   The host mounts the location-menu slot inside the project/location menu, after
   its location details, and only while the menu is open; render the rows so they
