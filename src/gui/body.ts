@@ -176,11 +176,15 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   // Discussions: per-id expansion (long text clamps to a preview). The section
   // header is the only collapse (no nested resolved toggle — user feedback).
   const expandedDiscussions = new Set<string>();
-  // Per-branch collapse inside a thread (user request 2026-12-29): a comment
-  // with replies carries a chevron; collapsing hides its descendants (the
-  // branch) and shows a small count chip. In-memory UI state, default expanded
-  // — same pattern as expandedDiscussions, never persisted.
+  // Per-branch collapse inside a thread (user request 2026-12-29): pressing a
+  // comment line with replies hides its descendants (the branch) and shows a
+  // small count chip. No chevron — the whole highlighted line is the trigger
+  // (user feedback 2026-12-29). In-memory UI state, default expanded — same
+  // pattern as expandedDiscussions, never persisted.
   const collapsedComments = new Set<string>();
+  // Whole-thread collapse: pressing the ROOT discussion line hides every
+  // comment of that discussion (the top parent level), with a count chip.
+  const collapsedThreads = new Set<string>();
   // The thread composer: one editor shared by both write modes. "resolve"
   // posts the closing comment (the comment IS the outcome — resolving without
   // saying what was agreed is no longer possible); "comment" posts a mid-thread
@@ -1595,6 +1599,9 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     // target — the user asked to make the comment that resolved stand out
     // (2026-12-29).
     const closingID = resolved && comments.length > 0 ? comments[comments.length - 1]!.id : null;
+    // Whole-thread collapse from the root line (user request 2026-12-29):
+    // pressing the root hides every comment; the count chip says how many.
+    const threadCollapsed = collapsedThreads.has(discussion.id);
 
     const rootButtons: UiNode[] = resolved
       ? [
@@ -1653,9 +1660,32 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         hover: "surface-hover",
         focusable: true,
         onHover: view.Handler((event) => setHoveredID(discussion.id, event.entered)),
+        // The root line is the whole-thread collapse trigger (no chevron):
+        // pressing it hides every comment. Nested action buttons stop
+        // propagation, so Reopen/Resolve/reply never toggle.
+        ...(comments.length > 0
+          ? {
+              label: threadCollapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
+              help: threadCollapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
+              onPress: view.Handler(() => toggleThreadCollapse(discussion.id)),
+            }
+          : {}),
       }, [
         row({ w: "full", justify: "between", align: "center" }, [
-          text(marker, { size: 11, color: "text-faint", noWrap: true }),
+          row({ gap: 6, align: "center" }, [
+            text(marker, { size: 11, color: "text-faint", noWrap: true }),
+            // Hidden-count chip (notes tagChips badge): how many comments the
+            // collapsed root hides.
+            ...(threadCollapsed && comments.length > 0
+              ? [
+                  badge({
+                    key: K(`hidden-thread-${discussion.id}`),
+                    text: String(comments.length),
+                    help: T("discussion.hiddenCount.help", { count: comments.length }),
+                  }),
+                ]
+              : []),
+          ]),
           row({ gap: 4 }, rootButtons),
         ]),
         text(discussion.text, {
@@ -1667,7 +1697,8 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       ]),
       // The composer answering the ROOT (resolve, or a root-level reply).
       ...(active && active.replyTo === null ? [composerBlock(view, plan, discussion, active)] : []),
-      ...threadRows(view, plan, discussion, comments, resolved, active, closingID),
+      // A collapsed root hides the whole thread.
+      ...(threadCollapsed ? [] : threadRows(view, plan, discussion, comments, resolved, active, closingID)),
     ]);
   }
 
@@ -1739,22 +1770,6 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const children: UiNode[] = [
       row({ w: "full", justify: "between", align: "center" }, [
         row({ gap: 6, align: "center" }, [
-          // Branch toggle: only comments with replies carry the chevron
-          // (user request 2026-12-29). Same ghost-muted small rhythm as the
-          // step-row icon buttons; collapsing hides the descendants.
-          ...(hasKids
-            ? [
-                iconButton({
-                  key: K(`discussion-branch-${comment.id}`),
-                  icon: collapsed ? "chevron-right" : "chevron-down",
-                  label: collapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
-                  help: collapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
-                  variant: "ghost-muted",
-                  size: "small",
-                  onPress: view.Handler(() => toggleCommentCollapse(comment.id)),
-                }),
-              ]
-            : []),
           text(marker, { size: 11, color: "text-faint", noWrap: true }),
           // The comment that resolved the thread wears the success tag
           // (success = concluded/verified, the semantic map) — the highlight
@@ -1796,11 +1811,11 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         ...(isClosing ? { weight: "medium" } : {}),
       }),
     ];
-    // The composer answering THIS comment.
-    if (active && active.mode === "comment" && active.replyTo === comment.id) {
-      children.push(composerBlock(view, plan, discussion, active));
-    }
-    return col(
+    // The message line is the collapse trigger: pressing anywhere on the
+    // highlighted line toggles the branch (user feedback 2026-12-29). Only
+    // comments with replies are pressable; the nested reply button and the
+    // composer stop propagation / sit outside, so they never toggle.
+    const message = col(
       {
         key: K(`msg-${comment.id}`),
         w: "full",
@@ -1808,6 +1823,13 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         hover: "surface-hover",
         focusable: true,
         onHover: view.Handler((event) => setHoveredID(comment.id, event.entered)),
+        ...(hasKids
+          ? {
+              label: collapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
+              help: collapsed ? T("discussion.expandBranch") : T("discussion.collapseBranch"),
+              onPress: view.Handler(() => toggleCommentCollapse(comment.id)),
+            }
+          : {}),
         // Indent with padding, not margin: `w: "full"` + `ml` makes the box
         // 100% of the parent PLUS the margin, so the right-aligned reply
         // button overflows past the edge (user screenshot 2026-12-29: the
@@ -1817,6 +1839,17 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       },
       children,
     );
+    // The composer answering THIS comment sits OUTSIDE the pressable line so
+    // typing into it never toggles the branch; it keeps the same indent.
+    if (active && active.mode === "comment" && active.replyTo === comment.id) {
+      return col({ w: "full", gap: 2 }, [
+        message,
+        col({ w: "full", ...(depth > 0 ? { pl: depth * COMMENT_INDENT } : {}) }, [
+          composerBlock(view, plan, discussion, active),
+        ]),
+      ]);
+    }
+    return message;
   }
 
   /** The write block: field + post/cancel. The post button depends on mode. */
@@ -1875,6 +1908,13 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   function toggleCommentCollapse(id: string): void {
     if (collapsedComments.has(id)) collapsedComments.delete(id);
     else collapsedComments.add(id);
+    discSig.Fire();
+  }
+
+  /** Whole-thread collapse: hide/show every comment of a discussion (root line). */
+  function toggleThreadCollapse(id: string): void {
+    if (collapsedThreads.has(id)) collapsedThreads.delete(id);
+    else collapsedThreads.add(id);
     discSig.Fire();
   }
 
