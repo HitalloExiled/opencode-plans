@@ -252,11 +252,18 @@ test/                    bun tests
   thread's last comment, so the last comment is always the closing one).
   Provenance = session + step; tools reject plans from another session (like
   `update`), the GUI RPCs have no session rejection — the user acts explicitly.
-  They survive compaction and agent switches: `renderPlanFull` carries a
-  "Discussões" section with the FULL thread (open first, resolved after) where
-  every comment line mentions its parent (`[responde: "~80-char excerpt"]`, the
-  root when `reply_to` is null) so the record is self-explanatory; the
-  post-compaction tail and the `EXECUTOR_FLOW` line carry the ROOTS only;
+  They survive compaction and agent switches: `renderPlanFull` (the `plans.get`
+  output) carries a localized "Discussões"/"Discussions" section. By default it
+  shows only the OPEN threads in full; closed ones collapse to a localized
+  count mention pointing at `plans.get discussions='all'` (user request
+  2026-12-30). The `discussions` param (`open` default / `resolved` / `all`)
+  selects the view; `all` restores the full record (open first, resolved
+  after). Every shown comment line mentions its parent (`[responde: "~80-char
+  excerpt"]` / `[replies to: …]`, the root when `reply_to` is null) so the
+  record is self-explanatory. The section copy is localized (PT-BR + EN-US,
+  EN-US fallback) via the `notifications.ts` `render.*` keys, with the locale
+  read from `ctx.storage` (same pattern as product.ts). The post-compaction
+  tail and the `EXECUTOR_FLOW` line carry the open ROOTS only;
   `renderPlanSummary` a badge. The GUI renders the thread as a GROUPED tree
   (each comment directly under the one it answers, pre-order, siblings in
   posting order — a chronological flat order detached replies from their
@@ -284,7 +291,8 @@ test/                    bun tests
   (`badge`, compact muted tag), never a text label. The composer sits OUTSIDE
   the pressable line so typing never toggles; the nested reply/resolve/reopen
   buttons stop propagation. Resolved (read-only) threads collapse too.
-  GUI-only: `plans.get` still renders the full thread.
+  The collapse is GUI-only; `plans.get` renders open threads by default (the
+  `discussions` param above selects the view).
   `plans.status` `done` with open discussions **warns** (never blocks); the
   badge keeps them visible. `deletePlan` cascades discussions + comments in
   one transaction.

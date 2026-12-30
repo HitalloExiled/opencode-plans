@@ -361,7 +361,7 @@ describe("plan lifecycle", () => {
     expect(rendered.match(/## Passos/g)).toHaveLength(1);
   });
 
-  test("renderPlanFull returns the full threads: root, comments, mentions, outcomes", () => {
+  test("renderPlanFull with discussions='all' returns the full threads: root, comments, mentions, outcomes", () => {
     const db = open();
     const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
     if (!created.ok) throw new Error(created.error);
@@ -393,7 +393,7 @@ describe("plan lifecycle", () => {
 
     const plan = getPlan(db, created.plan.id);
     if (!plan) throw new Error("plan not found");
-    const rendered = renderPlanFull(plan);
+    const rendered = renderPlanFull(plan, { discussions: "all", locale: "pt-br" });
     expect(rendered).toContain("Discussões:");
     expect(rendered).toContain(`(${first.id})`);
     expect(rendered).toContain("[passo s1]");
@@ -418,11 +418,133 @@ describe("plan lifecycle", () => {
     });
     const resolved = getPlan(db, created.plan.id);
     if (!resolved) throw new Error("plan not found");
-    const renderedResolved = renderPlanFull(resolved);
+    const renderedResolved = renderPlanFull(resolved, { discussions: "all", locale: "pt-br" });
     expect(renderedResolved).toContain("resolvida");
     expect(renderedResolved).toContain("comportamento intencional");
     // No open discussions left: the resolve hint is gone.
     expect(renderedResolved).not.toContain("Resolva com plans.resolveDiscussion");
+  });
+
+  test("renderPlanFull defaults to open threads and a localized closed-count mention", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const id = created.plan.id;
+    addDiscussion(db, { id, text: "open question", sessionID: "ses_aaaaaaaaaaaa" });
+    addDiscussion(db, { id, text: "closed question", sessionID: "ses_aaaaaaaaaaaa" });
+    const [, second] = listDiscussions(db, id);
+    if (!second) throw new Error("discussion not recorded");
+    resolveDiscussion(db, {
+      id,
+      discussionID: second.id,
+      comment: "the outcome",
+      sessionID: "ses_bbbbbbbbbbbb",
+      role: "user",
+    });
+
+    // Default (open only, EN-US fallback): the open thread stays, the closed
+    // one collapses to a singular count mention pointing at discussions='all'.
+    const plan = getPlan(db, id);
+    if (!plan) throw new Error("plan not found");
+    const en = renderPlanFull(plan);
+    expect(en).toContain("Discussions:");
+    expect(en).toContain("open question");
+    expect(en).toContain("Closed discussion: 1");
+    expect(en).toContain("to see more");
+    expect(en).not.toContain("closed question");
+    expect(en).not.toContain("the outcome");
+
+    // PT-BR localizes the mention (singular).
+    const pt = renderPlanFull(plan, { locale: "pt-br" });
+    expect(pt).toContain("Discussão fechada: 1");
+    expect(pt).toContain("chame plans.get com discussions='all'");
+    expect(pt).not.toContain("closed question");
+
+    // Resolve the last open one: zero open threads, plural mention, and the
+    // section still shows so the agent knows closed discussions exist.
+    const [first] = listDiscussions(db, id);
+    if (!first) throw new Error("discussion not recorded");
+    resolveDiscussion(db, {
+      id,
+      discussionID: first.id,
+      comment: "also closed",
+      sessionID: "ses_bbbbbbbbbbbb",
+      role: "user",
+    });
+    const allClosed = getPlan(db, id);
+    if (!allClosed) throw new Error("plan not found");
+    const enPlural = renderPlanFull(allClosed);
+    expect(enPlural).toContain("Discussions:");
+    expect(enPlural).toContain("Closed discussions: 2");
+    expect(enPlural).not.toContain("open question");
+    expect(enPlural).not.toContain("Resolve with plans.resolveDiscussion");
+    const ptPlural = renderPlanFull(allClosed, { locale: "pt-br" });
+    expect(ptPlural).toContain("Discussões fechadas: 2");
+  });
+
+  test("renderPlanFull discussions filter: resolved shows only closed, all shows everything", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const id = created.plan.id;
+    addDiscussion(db, { id, text: "open question", sessionID: "ses_aaaaaaaaaaaa" });
+    addDiscussion(db, { id, text: "closed question", sessionID: "ses_aaaaaaaaaaaa" });
+    const [, second] = listDiscussions(db, id);
+    if (!second) throw new Error("discussion not recorded");
+    resolveDiscussion(db, {
+      id,
+      discussionID: second.id,
+      comment: "the outcome",
+      sessionID: "ses_bbbbbbbbbbbb",
+      role: "user",
+    });
+    const plan = getPlan(db, id);
+    if (!plan) throw new Error("plan not found");
+
+    const resolvedOnly = renderPlanFull(plan, { discussions: "resolved", locale: "pt-br" });
+    expect(resolvedOnly).toContain("closed question");
+    expect(resolvedOnly).toContain("resolvida");
+    expect(resolvedOnly).toContain("the outcome");
+    expect(resolvedOnly).not.toContain("open question");
+    expect(resolvedOnly).not.toContain("para ver mais");
+    expect(resolvedOnly).not.toContain("Resolva com plans.resolveDiscussion");
+
+    const all = renderPlanFull(plan, { discussions: "all", locale: "pt-br" });
+    expect(all).toContain("open question");
+    expect(all).toContain("closed question");
+    expect(all).not.toContain("para ver mais");
+
+    const openOnly = renderPlanFull(plan, { discussions: "open", locale: "pt-br" });
+    expect(openOnly).toContain("open question");
+    expect(openOnly).not.toContain("closed question");
+    expect(openOnly).toContain("Discussão fechada: 1");
+  });
+
+  test("renderPlanFull localizes the discussion section to EN-US", () => {
+    const db = open();
+    const created = savePlan(db, { ...base, body: "# Plan\n\n- [ ] One\n" });
+    if (!created.ok) throw new Error(created.error);
+    const id = created.plan.id;
+    addDiscussion(db, { id, text: "a question", sessionID: "ses_aaaaaaaaaaaa", stepID: "s1" });
+    const [disc] = listDiscussions(db, id);
+    if (!disc) throw new Error("discussion not recorded");
+    addComment(db, {
+      id,
+      discussionID: disc.id,
+      text: "an answer",
+      sessionID: "ses_bbbbbbbbbbbb",
+      role: "agent",
+    });
+    const plan = getPlan(db, id);
+    if (!plan) throw new Error("plan not found");
+    const en = renderPlanFull(plan, { discussions: "all", locale: "en-us" });
+    expect(en).toContain("Discussions:");
+    expect(en).toContain("[step s1]");
+    expect(en).toContain("open");
+    expect(en).toContain("root · ses_aaaaaaaa");
+    expect(en).toContain('replies to: "a question"');
+    expect(en).toContain("an answer");
+    expect(en).toContain("Resolve with plans.resolveDiscussion");
   });
 
   test("setStep keeps a single doing step per plan", () => {

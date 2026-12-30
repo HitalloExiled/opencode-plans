@@ -48,6 +48,13 @@ type SyntheticInput = {
 const notifications: SyntheticInput[] = [];
 const ctx = {
   location: { project: { id: "p1", canonical: "/tmp/p1" }, directory: "/tmp/p1" },
+  // plans.get resolves its render locale from storage (GUI-written); the fake
+  // context pins pt-br so the tool-output assertions below stay in PT-BR.
+  storage: {
+    async get() {
+      return "pt-br";
+    },
+  },
   session: {
     async synthetic(input: SyntheticInput) {
       notifications.push(input);
@@ -670,12 +677,21 @@ describe("plans discussion tool guards", () => {
     expect(result.content).not.toContain("discussão aberta");
 
     const detail = await getTool(ctx as never).execute({ id: plan.id } as never, toolCtx);
-    // Resolved threads still render (the agent reads the whole conversation);
-    // only the "resolve" hint goes away with the last open discussion.
+    // Default read is open-only: the resolved thread collapses to a localized
+    // count mention; the closing comment is not dumped into the context.
     expect(detail.content).toContain("Discussões:");
-    expect(detail.content).toContain("resolvida");
-    expect(detail.content).toContain("combinamos seguir com o worktree");
+    expect(detail.content).toContain("Discussão fechada: 1");
+    expect(detail.content).not.toContain("combinamos seguir com o worktree");
     expect(detail.content).not.toContain("Resolva com plans.resolveDiscussion");
+
+    // discussions='all' restores the full thread (the outcome lives there).
+    const full = await getTool(ctx as never).execute(
+      { id: plan.id, discussions: "all" } as never,
+      toolCtx,
+    );
+    expect(full.content).toContain("resolvida");
+    expect(full.content).toContain("combinamos seguir com o worktree");
+    expect(full.content).not.toContain("Discussão fechada");
   });
 
   test("resolveDiscussion rejects an unknown discussion", async () => {

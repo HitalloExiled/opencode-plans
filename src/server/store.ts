@@ -1754,7 +1754,17 @@ export function renderPlanSummary(plan: Plan): string {
   return `- [${plan.status}] ${plan.title} (${progress}) id=${plan.id} updated=${plan.updated_at}${badge}`;
 }
 
-export function renderPlanFull(plan: Plan): string {
+/** Which discussions `renderPlanFull` (plans.get) shows. Default: open only. */
+export type DiscussionFilter = "open" | "resolved" | "all";
+
+export type RenderPlanFullOptions = {
+  /** open (default) shows open threads + a closed-count mention; all shows every thread. */
+  discussions?: DiscussionFilter;
+  /** Locale for the discussion section; defaults to the plugin fallback (en-us). */
+  locale?: NotificationLocale;
+};
+
+export function renderPlanFull(plan: Plan, opts?: RenderPlanFullOptions): string {
   const touches = plan.touches ?? [];
   const touchesLine =
     touches.length > 0
@@ -1780,38 +1790,53 @@ export function renderPlanFull(plan: Plan): string {
   if (plan.steps.length > 0) {
     lines.push("", "Legenda: [x] done · [~] doing · [ ] todo");
   }
-  // The full threads reach the agent: root + comments (role, provenance
-  // session, timestamp), each comment mentioning its parent by an ~80-char
-  // excerpt so every line is self-contained. Open first, resolved after — the
-  // status is an ordering filter only, the outcome lives in the closing
-  // comment. The post-compaction tail stays root-only (prefix cost).
+  // Threads reach the agent filtered by `discussions` (default: open only).
+  // Closed threads collapse to a localized count mention pointing at
+  // plans.get discussions='all' (user request 2026-12-30), so the default read
+  // stays lean; 'all' restores the full record. The section copy is localized
+  // (PT-BR + EN-US, EN-US fallback). Each shown comment mentions its parent by
+  // an ~80-char excerpt so every line is self-contained. Open first, resolved
+  // after — the outcome lives in the closing comment. The post-compaction tail
+  // stays root-only (prefix cost).
+  const filter = opts?.discussions ?? "open";
+  const locale = opts?.locale ?? "en-us";
   const discussions = plan.discussions ?? [];
-  if (discussions.length > 0) {
-    const open = discussions.filter((discussion) => discussion.status === "open");
-    const resolved = discussions.filter((discussion) => discussion.status === "resolved");
-    lines.push("", "Discussões:");
-    for (const discussion of [...open, ...resolved]) {
-      const where = discussion.step_id ? ` [passo ${discussion.step_id}]` : "";
+  const open = discussions.filter((discussion) => discussion.status === "open");
+  const resolved = discussions.filter((discussion) => discussion.status === "resolved");
+  const shown =
+    filter === "all" ? [...open, ...resolved] : filter === "resolved" ? resolved : open;
+  const hiddenResolved = filter === "open" ? resolved.length : 0;
+  if (shown.length > 0 || hiddenResolved > 0) {
+    lines.push("", tn(locale, "render.discussions"));
+    for (const discussion of shown) {
+      const where = discussion.step_id
+        ? ` ${tn(locale, "render.discussion.step", discussion.step_id)}`
+        : "";
       const state =
         discussion.status === "resolved"
-          ? `resolvida ${discussion.resolved_at ?? ""}`.trimEnd()
-          : "aberta";
+          ? `${tn(locale, "render.discussion.resolved")} ${discussion.resolved_at ?? ""}`.trimEnd()
+          : tn(locale, "render.discussion.open");
       lines.push(`- (${discussion.id})${where} ${state}`);
       lines.push(
-        `    - raiz · ${shortSession(discussion.session_id)} · ${discussion.created_at}: ${discussion.text}`,
+        `    - ${tn(locale, "render.discussion.root")} · ${shortSession(discussion.session_id)} · ${discussion.created_at}: ${discussion.text}`,
       );
       for (const comment of discussion.comments ?? []) {
         // Every comment is self-contained: it mentions its parent (the root
         // when reply_to is null), so the agent can cite precisely even in
         // branched threads.
-        const mention = ` [responde: "${mentionExcerpt(discussion, comment.reply_to)}"]`;
+        const mention = ` [${tn(locale, "render.discussion.replies", mentionExcerpt(discussion, comment.reply_to))}]`;
         lines.push(
           `    - [${comment.role} · ${shortSession(comment.session_id)} · ${comment.created_at}]${mention} ${comment.text}`,
         );
       }
     }
-    if (open.length > 0) {
-      lines.push("Resolva com plans.resolveDiscussion (id + discussionID + comentário).");
+    if (hiddenResolved > 0) {
+      const key =
+        hiddenResolved === 1 ? "render.discussion.closedCount.one" : "render.discussion.closedCount";
+      lines.push(tn(locale, key, hiddenResolved));
+    }
+    if (open.length > 0 && filter !== "resolved") {
+      lines.push(tn(locale, "render.discussion.resolveHint"));
     }
   }
   return lines.join("\n");

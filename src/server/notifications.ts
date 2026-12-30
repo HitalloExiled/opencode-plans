@@ -25,6 +25,21 @@ const EN: Record<string, string> = {
   "discussion.resolved.action": 'Resolved a discussion of the plan "{0}"',
   "discussion.reopened": 'The user reopened a discussion of the plan "{0}".',
   "discussion.reopened.action": 'Reopened a discussion of the plan "{0}"',
+  // plans.get discussion section (renderPlanFull). Default reads show only the
+  // open threads; closed ones collapse to a localized count mention pointing at
+  // plans.get discussions='all'. Namespaced under "render." to stay distinct
+  // from the synthetic-notification keys above.
+  "render.discussions": "Discussions:",
+  "render.discussion.open": "open",
+  "render.discussion.resolved": "resolved",
+  "render.discussion.step": "[step {0}]",
+  "render.discussion.root": "root",
+  "render.discussion.replies": 'replies to: "{0}"',
+  "render.discussion.resolveHint": "Resolve with plans.resolveDiscussion (id + discussionID + comment).",
+  "render.discussion.closedCount":
+    "Closed discussions: {0} (call plans.get with discussions='all' to see more).",
+  "render.discussion.closedCount.one":
+    "Closed discussion: {0} (call plans.get with discussions='all' to see more).",
   "guard.running":
     "The plan is executing — its content is locked. Pause it to return to the planner before revising.",
   "status.done": "done",
@@ -83,6 +98,17 @@ const PT: Record<string, string> = {
   "discussion.resolved.action": 'Resolveu uma discussão do plano "{0}"',
   "discussion.reopened": 'O usuário reabriu uma discussão do plano "{0}".',
   "discussion.reopened.action": 'Reabriu uma discussão do plano "{0}"',
+  "render.discussions": "Discussões:",
+  "render.discussion.open": "aberta",
+  "render.discussion.resolved": "resolvida",
+  "render.discussion.step": "[passo {0}]",
+  "render.discussion.root": "raiz",
+  "render.discussion.replies": 'responde: "{0}"',
+  "render.discussion.resolveHint": "Resolva com plans.resolveDiscussion (id + discussionID + comentário).",
+  "render.discussion.closedCount":
+    "Discussões fechadas: {0} (chame plans.get com discussions='all' para ver mais).",
+  "render.discussion.closedCount.one":
+    "Discussão fechada: {0} (chame plans.get com discussions='all' para ver mais).",
   "guard.running":
     "O plano está em execução — o conteúdo está travado. Pause-o para voltar ao planner antes de revisar.",
   "status.done": "concluído",

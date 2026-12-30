@@ -36,6 +36,7 @@ import {
 } from "./src/server/store.js";
 import { emitPlanChange } from "./src/server/plan-events.js";
 import { wakeManualMergeSoon } from "./src/server/merge-session.js";
+import { notificationLocale, type NotificationLocale } from "./src/server/notifications.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;
@@ -49,6 +50,19 @@ export const PLANS_NAMESPACE = {
 
 function fail(error: string): ToolResult {
   return { content: `❌ ${error}`, metadata: { rejected: true } };
+}
+
+/**
+ * The server context has no locale of its own; the GUI writes the current
+ * interface locale to storage, and anything unknown falls back to EN-US
+ * (same pattern as product.ts / index.ts). Used to localize plans.get output.
+ */
+async function serverLocale(ctx: Ctx): Promise<NotificationLocale> {
+  try {
+    return notificationLocale((await ctx.storage.get("locale")) as string | null | undefined);
+  } catch {
+    return "en-us";
+  }
 }
 
 /**
@@ -121,6 +135,10 @@ const getInput = z.preprocess(
       .enum(["session", "project"])
       .default("session")
       .describe("'session' (default) or 'project'."),
+    discussions: z
+      .enum(["open", "resolved", "all"])
+      .default("open")
+      .describe("Discussions filter; default open."),
   }),
 );
 
@@ -287,7 +305,7 @@ export function getTool(ctx: Ctx) {
   return {
     name: "get",
     description:
-      "Read one plan in full: metadata, live step statuses, original markdown. Bare id accepted.",
+      "Read one plan: metadata, steps, markdown; open discussions by default. Bare id accepted.",
     input: getInput,
     async execute(input: z.infer<typeof getInput>, toolCtx: ToolContext): Promise<ToolResult> {
       try {
@@ -297,8 +315,9 @@ export function getTool(ctx: Ctx) {
         if (input.scope !== "project" && plan.session_id !== String(toolCtx.sessionID)) {
           return fail("plano pertence a outra sessão; use scope='project' para leitura ou mova o plano no painel");
         }
+        const locale = await serverLocale(ctx);
         return {
-          content: renderPlanFull(plan),
+          content: renderPlanFull(plan, { discussions: input.discussions, locale }),
           metadata: { planID: plan.id, status: plan.status, steps: plan.steps.length },
         };
       } catch (error) {
