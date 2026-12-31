@@ -31,6 +31,7 @@ import { sortWorkItems } from "./work-list.js";
 import { captureWorkItem } from "./work-capture.js";
 import { notificationLocale, tn } from "./notifications.js";
 import { emitPlanChange } from "./plan-events.js";
+import { movePlanToTarget } from "./plan-move.js";
 import { wakeManualMergeSoon } from "./merge-session.js";
 import { cancelProjectRun, preflightRun, resumeProjectRun, retryRunItem, startProjectRun } from "./run-engine.js";
 import { beginWork, endWork } from "./work-execution.js";
@@ -63,7 +64,6 @@ import {
   listProducts,
   listWorkItems as listProductWorkItems,
   listWorkItemsAll,
-  movePlan,
   moveWorkItem as moveWorkItemRow,
   placeWorkItem as placeWorkItemRow,
   planProgress,
@@ -571,33 +571,21 @@ export function createRpcHandlers(ctx: Ctx): RpcHandlers<typeof PlansRpc> {
 
     move: async (input) => {
       const store = await requireStore();
-      const plan = getPlan(store.db, input.id);
-      if (!plan) return { ok: false, error: `plano não encontrado: ${input.id}` };
-      const directory = canonicalDirectory(ctx);
-      // One directory can carry two project entries (duplicate stamps): accept
-      // when the plan's id OR its directory is this project's.
-      if (plan.project_id !== String(ctx.location.project.id) && plan.project_directory !== directory) {
-        return { ok: false, error: "o plano pertence a outro projeto" };
-      }
-      if (plan.session_id === input.sessionID) return { ok: true, plan: toPlan(plan) };
-
-      const from = plan.session_id;
-      const result = movePlan(store.db, input.id, input.sessionID, {
-        projectID: String(ctx.location.project.id),
-        projectDirectory: directory,
-      });
-      if (!result.ok) return fromWrite(result);
-      emitPlanChange({ sessionID: from, planID: result.plan.id });
-      emitPlanChange({ sessionID: result.plan.session_id, planID: result.plan.id });
       const locale = notificationLocale(input.locale);
-      await notify(
-        ctx,
-        result.plan.session_id,
-        tn(locale, "plan.moved", result.plan.title),
-        result.plan.id,
-        tn(locale, "plan.moved.action", result.plan.title),
-      );
-      return fromWrite(result);
+      // Exactly one destination: an existing session or a project directory
+      // (which creates a session). The helper re-stamps to the TARGET's
+      // project and guards a cross-project move of a running plan.
+      const hasSession = Boolean(input.sessionID);
+      const hasDirectory = Boolean(input.directory);
+      if (hasSession === hasDirectory) {
+        return { ok: false, error: tn(locale, "move.error.target") };
+      }
+      const target = hasSession
+        ? { sessionID: input.sessionID as string }
+        : { directory: input.directory as string };
+      const result = await movePlanToTarget(ctx, store.db, input.id, target, locale);
+      if (!result.ok) return { ok: false, error: result.error };
+      return { ok: true, plan: toPlan(result.plan) };
     },
 
     /**

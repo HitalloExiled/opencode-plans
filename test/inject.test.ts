@@ -29,6 +29,7 @@ import {
   getTool,
   linkTool,
   listTool,
+  moveTool,
   progressTool,
   resolveDiscussionTool,
   saveTool,
@@ -402,6 +403,13 @@ describe("catalog budget", () => {
     expect(visible).toContain("replyTo");
   });
 
+  test("plans.move shows the destination contract inside the budget", () => {
+    const visible = moveTool({} as never).description.slice(0, BUDGET);
+    expect(visible).toContain("session");
+    expect(visible).toContain("project");
+    expect(visible).toContain("creates");
+  });
+
   const allTools = () => [
     saveTool({} as never),
     listTool({} as never),
@@ -409,6 +417,7 @@ describe("catalog budget", () => {
     progressTool({} as never),
     statusTool({} as never),
     linkTool({} as never),
+    moveTool({} as never),
     addDiscussionTool({} as never),
     commentTool({} as never),
     resolveDiscussionTool({} as never),

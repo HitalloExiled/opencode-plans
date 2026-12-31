@@ -136,8 +136,12 @@ interface RemoveInput {
 
 interface MoveInput {
   id: string;
-  /** Destination session. */
-  sessionID: string;
+  /** Destination session (mutually exclusive with `directory`). */
+  sessionID?: string | undefined;
+  /** Destination project directory; the server creates a session there. */
+  directory?: string | undefined;
+  /** Notification locale (pt-br / en-us). */
+  locale?: string | undefined;
 }
 
 interface SetPlanWorkItemInput {

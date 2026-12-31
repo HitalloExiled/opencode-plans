@@ -8,8 +8,8 @@ OpenCode service hot-reloads the plugin. Read `README.md` for product docs.
 `opencode-plans` is a self-contained OpenCode (V2) plugin:
 
 - **Tools** — persisted plans under the `plans` namespace (`plans.save`,
-  `plans.list`, `plans.get`, `plans.progress`, `plans.status`,
-  `plans.addDiscussion`, `plans.comment`, `plans.resolveDiscussion`,
+  `plans.list`, `plans.get`, `plans.progress`, `plans.status`, `plans.link`,
+  `plans.move`, `plans.addDiscussion`, `plans.comment`, `plans.resolveDiscussion`,
   `plans.delete`, `plans.doctor`). Defined in `plans.ts`, registered in
   `index.ts`.
 - **GUI** — a Psychoscript side panel + global overlay (`./gui-experimental`):
@@ -238,6 +238,8 @@ test/                    bun tests
 - **Session isolation is the default.** `plans.list`/`plans.get` default to the
   current session; `scope: "project"` is explicitly opt-in. `plans.progress`,
   `plans.status` and `plans.delete` must reject plans from another session.
+  `plans.move` (and `plans.link`) are the exceptions: reattaching a plan across
+  sessions/projects is exactly what they do, so they accept any plan.
 - **Notifications go to the plan's session.** `setStep`, `update` and `remove`
   use `result.plan.session_id`, not the viewer's session, so a project-scoped
   plan notifies the agent that owns it. `move` notifies the destination.
@@ -296,8 +298,21 @@ test/                    bun tests
   `plans.status` `done` with open discussions **warns** (never blocks); the
   badge keeps them visible. `deletePlan` cascades discussions + comments in
   one transaction.
-- **Moving a plan is a user action.** The GUI calls the `move` RPC to move a
-  project plan into the active session; tools must not move plans.
+- **Moving a plan targets a SELECTED destination.** The destination is a session
+  or a project, chosen by the user in the GUI's move picker (`Mover` on the
+  detail) or named by the agent on the user's behalf with `plans.move`. Moving to
+  a session re-attaches the plan and re-stamps it to that session's project;
+  moving to a project CREATES a session there and attaches the plan (the GUI then
+  opens the new session's tab). The shared helper `movePlanToTarget`
+  (`src/server/plan-move.ts`) backs both the `move` RPC and the tool: it resolves
+  the target's project stamp, refuses a CROSS-project move while the plan is in an
+  active run (the engine resolves the repository from `project_directory`), and
+  re-stamps via `movePlan`. Same-project moves stay allowed during a run (the
+  store skips the re-stamp). `plans.move(id, sessionID|directory)` is user-directed
+  and, unlike the step/status tools, does not reject plans from another session —
+  reattaching across sessions/projects is its purpose; with no target it moves
+  into the calling session. Moving the plan's stamp does NOT move its linked work
+  item.
 - **The global list is ordered by project; the panel is not.** `orderPlans`
   (`src/gui/order.ts`, pure and tested) sorts by project label and then by
   recency, and `projectLabel` shortens a path to its basename (disambiguating
@@ -315,11 +330,12 @@ test/                    bun tests
   ("overlay")`, one instance the host re-opens) rather than a slot, because the
   menu slot unmounts when the menu closes. The overlay has no routed session: it
   resolves the builtin server (`getOverlayServer`) and lists `scope: "all"`.
-  Session-bound actions (create, move, save hint) exist only in the panel;
-  Executar exists in both — the overlay targets the session the user is in now
-  (`ctx.sessions.current()`) and `runPlan` moves the plan into it when it came
-  from another one, falling back to the plan's own session when there is no
-  current session.
+  Session-bound actions (create, save hint) exist only in the panel; move and
+  Executar exist in both — move targets a SELECTED destination (the picker
+  carries the calling surface's rpc/server pair, so it lands on the plan's own
+  server), and the overlay's Executar targets the session the user is in now
+  (`ctx.sessions.current()`), falling back to the plan's own session when there
+  is no current session.
 - **The sidebar entry is a `sidebar.section` slot.** The Products and Plans rows
   sit in the sidebar's section group (above the built-in items) and open the
   overlay on their screen through the same `openOverlay`. `sidebar.header` was
@@ -628,8 +644,12 @@ edit src/gui/*.ts  →  bun run typecheck:gui  →  bun run gui:build  →  serv
 - **Run the GUI build after editing `src/gui/**`.** The app loads `gui/dist/init.js`,
   not the TypeScript source; without `bun run gui:build` the panel keeps the
   previous bundle even though the server tools reload.
-- The server half (`index.ts`/root `*.ts`/`src/server/**`) needs a service restart
-  to pick up changes.
+- The server half (`index.ts`/root `*.ts`/`src/server/**`) is reloaded by the
+  service's file watcher too (measured 2026-12-31: a brand-new tool appeared in
+  the live catalog with the service pid unchanged; `"loading plugin"` is logged
+  on file changes, and a `gui:build` triggers the reload that carries the server
+  half along). Confirm via the catalog/log before restarting anything — a
+  manual restart drops active sessions.
 
 ## GUI context API (cheatsheet)
 

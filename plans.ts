@@ -35,8 +35,9 @@ import {
   type PlanStatus,
 } from "./src/server/store.js";
 import { emitPlanChange } from "./src/server/plan-events.js";
+import { movePlanToTarget, type MoveTarget } from "./src/server/plan-move.js";
 import { wakeManualMergeSoon } from "./src/server/merge-session.js";
-import { notificationLocale, type NotificationLocale } from "./src/server/notifications.js";
+import { notificationLocale, tn, type NotificationLocale } from "./src/server/notifications.js";
 
 type ToolResult = { content: string; metadata?: Record<string, unknown> };
 type Ctx = Plugin.Context;
@@ -605,6 +606,59 @@ export function linkTool(ctx: Ctx) {
             ? `Plano "${plan.title}" vinculado ao item ${input.workItemID}.`
             : `Plano "${plan.title}" desvinculado do item.`,
           metadata: { planID: plan.id, workItemID: input.workItemID },
+        };
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}
+
+/**
+ * Move a plan to a SELECTED destination — a session or a project. Moving to a
+ * project creates a session there and attaches the plan. With no target it
+ * moves into the calling session ("move it here"). This is a user-directed
+ * reattachment (the user asked for it); unlike the step/status tools it does
+ * not reject plans from another session — that is the point of the move.
+ */
+export function moveTool(ctx: Ctx) {
+  const moveInput = z.object({
+    id: z.string().min(1).describe("Plan id."),
+    sessionID: z.string().optional().describe("Destination session id."),
+    directory: z.string().optional().describe("Project directory; creates a session."),
+  });
+  return {
+    name: "move",
+    description: "Move a plan to a chosen session or project (project creates a session). User-directed.",
+    input: moveInput,
+    async execute(input: z.infer<typeof moveInput>, toolCtx: ToolContext): Promise<ToolResult> {
+      try {
+        const store = await requireStore();
+        const locale = await serverLocale(ctx);
+        const hasSession = Boolean(input.sessionID);
+        const hasDirectory = Boolean(input.directory);
+        if (hasSession && hasDirectory) return fail(tn(locale, "move.error.target"));
+        // No explicit target: move into the calling session ("move it here").
+        const target: MoveTarget = hasSession
+          ? { sessionID: input.sessionID as string }
+          : hasDirectory
+            ? { directory: input.directory as string }
+            : { sessionID: String(toolCtx.sessionID) };
+        const result = await movePlanToTarget(ctx, store.db, input.id, target, locale);
+        if (!result.ok) return fail(result.error);
+        const lines = [
+          `Plano movido: ${result.plan.title}`,
+          renderPlanSummary(result.plan),
+          `sessão: ${result.plan.session_id}`,
+        ];
+        if (result.createdSession) lines.push("Uma nova sessão foi criada no projeto de destino.");
+        return {
+          content: lines.join("\n"),
+          metadata: {
+            planID: result.plan.id,
+            sessionID: result.plan.session_id,
+            createdSession: result.createdSession,
+          },
         };
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));
