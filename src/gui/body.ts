@@ -65,12 +65,6 @@ const OVERLAY_WIDTH = 1200;
 /** Left indent per thread depth (comment tree). */
 const COMMENT_INDENT = 12;
 
-/**
- * Status pill tones. The Tone enum is the four below plus nothing for
- * `superseded`, which draws as a plain pill (the legacy "neutral" chip).
- */
-const STATUS_TONES: Partial<Record<PlanStatus, Tone>> = { active: "accent", running: "accent", done: "success", archived: "warning" };
-
 /** The detail's work-item link: title and product, resolved once per id. */
 export interface WorkItemLink {
   title: string;
@@ -966,9 +960,11 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   }
 
   /* ---------- render helpers ---------- */
-  function statusPill(status: PlanStatus): UiNode {
-    const tone = STATUS_TONES[status];
-    return pill({ text: T(`status.${status}`), ...(tone ? { tone } : {}) });
+  function statusBadge(status: PlanStatus): UiNode {
+    // Compact badge — the notes chip component (tagChips / scope badge), not
+    // the big pill capsule. Same pill components as notes (user request
+    // 2026-12-31); badge is neutral, like the notes scope/tag chips.
+    return badge({ key: `status-${status}`, text: T(`status.${status}`) });
   }
 
   /** The plan's open discussions — the card badge and detail section count these. */
@@ -1021,7 +1017,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     const cardKey = K(`card-${plan.id}`);
     const showRun = plan.status === "active" || plan.status === "running";
     const topRow = row({ w: "full", gap: 8, align: "center" }, [
-      statusPill(plan.status),
+      statusBadge(plan.status),
       discussionBadge(plan),
       text(formatDate(plan.updatedAt), { size: 11, color: "text-faint", grow: 1, noWrap: true }),
     ]);
@@ -1260,7 +1256,7 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
 
     const headRow = row({ w: "full", gap: 8, align: "center" }, [
       text(plan.title, { size: 16, weight: "semibold", color: "text-strong", grow: 1, wrap: true }),
-      statusPill(plan.status),
+      statusBadge(plan.status),
     ]);
 
     // Meta: id + copy, project, work item link, dates, session.
