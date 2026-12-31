@@ -1365,18 +1365,9 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         }),
       );
     }
-    // The move picker: a visible button beside the kebab entry (both open the
-    // same destination picker — a session or a project).
-    actionChildren.push(
-      button({
-        key: K("detail-move"),
-        text: T("moveAction"),
-        size: "small",
-        variant: "ghost",
-        disabled: saving,
-        onPress: view.Handler(() => openMovePicker(plan)),
-      }),
-    );
+    // Move lives only in the More menu, with the other actions (user
+    // feedback 2026-12-31): the kebab entry opens the same destination
+    // picker — a session or a project.
     actionChildren.push(
       box({ grow: 1 }),
       iconButton({
