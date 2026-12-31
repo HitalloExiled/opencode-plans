@@ -971,7 +971,10 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     } else {
       items.push({ id: "active", title: T("reopen"), icon: "arrow-undo-down", enabled: !saving });
     }
-    items.push({ id: "move", title: T("moveAction"), enabled: !saving });
+    // The icon keeps the label aligned with the other entries — an iconless
+    // item starts at the left edge (user feedback 2026-12-31). arrow-up-right
+    // is catalog-proven (the Open session button) and reads "send elsewhere".
+    items.push({ id: "move", title: T("moveAction"), icon: "arrow-up-right", enabled: !saving });
     items.push({ kind: "separator" });
     items.push({ id: "edit", title: T("editPlan"), icon: "edit" });
     items.push({ id: "remove", title: T("remove"), icon: "trash", danger: true, enabled: !saving });
