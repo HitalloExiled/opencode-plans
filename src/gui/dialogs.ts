@@ -598,7 +598,9 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
     }
     children.push(row({ w: "full", gap: 8, justify: "end" }, footer));
 
-    return col({ key: K("move-body"), w: "full", gap: 10 }, children);
+    // Inset the content from the dialog edge: the host's rounded corners
+    // clip flush list rows (user feedback 2026-12-31, with screenshot).
+    return col({ key: K("move-body"), w: "full", gap: 10, px: 12, py: 8 }, children);
   }
 
   /* ---------- specs and open functions ---------- */
