@@ -299,7 +299,7 @@ test/                    bun tests
   badge keeps them visible. `deletePlan` cascades discussions + comments in
   one transaction.
 - **Moving a plan targets a SELECTED destination.** The destination is a session
-  or a project, chosen by the user in the GUI's move picker (`Mover…` on the
+  or a project, chosen by the user in the GUI's move picker (`Mover` on the
   detail) or named by the agent on the user's behalf with `plans.move`. Moving to
   a session re-attaches the plan and re-stamps it to that session's project;
   moving to a project CREATES a session there and attaches the plan (the GUI then
