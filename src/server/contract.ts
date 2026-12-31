@@ -780,7 +780,10 @@ export const removeInputSchema = Schema.Struct({
 
 export const moveInputSchema = Schema.Struct({
   id: Schema.String,
-  sessionID: Schema.String,
+  /** Destination session (mutually exclusive with `directory`). */
+  sessionID: optString,
+  /** Destination project directory; creates a session there. */
+  directory: optString,
   locale: optString,
 });
 

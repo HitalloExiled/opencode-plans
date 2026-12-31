@@ -18,10 +18,13 @@ const {
   addDiscussion,
   addWorkItemDep,
   createProduct,
+  createRun,
+  createRunItem,
   createWorkItem,
   listDiscussions,
   requireStore,
   savePlan,
+  setRunStatus,
   setWorkItemStatus,
 } = await import("../src/server/store");
 const { bodyWithoutSteps } = await import("../src/server/plan-body");
@@ -32,6 +35,7 @@ const {
   statusTool,
   getTool,
   linkTool,
+  moveTool,
   addDiscussionTool,
   commentTool,
   resolveDiscussionTool,
@@ -46,6 +50,39 @@ type SyntheticInput = {
 };
 
 const notifications: SyntheticInput[] = [];
+
+// The move resolves the TARGET session's project (session.get) and creates a
+// session for a project target (session.create). A small registry backs both so
+// the tests can steer where a move lands.
+type FakeSession = { id: string; projectID: string; location: { directory: string } };
+const sessionRegistry = new Map<string, FakeSession>([
+  ["s1", { id: "s1", projectID: "p1", location: { directory: "/tmp/p1" } }],
+  ["s2", { id: "s2", projectID: "p1", location: { directory: "/tmp/p1" } }],
+  // A duplicate stamp: project p2, the SAME folder as p1.
+  ["s3", { id: "s3", projectID: "p2", location: { directory: "/tmp/p1" } }],
+  // A genuinely different project/directory.
+  ["sFar", { id: "sFar", projectID: "p9", location: { directory: "/tmp/far" } }],
+]);
+let createdSessions = 0;
+const sessionApi = {
+  async synthetic(input: SyntheticInput) {
+    notifications.push(input);
+    return {};
+  },
+  async get({ sessionID }: { sessionID: string }) {
+    return sessionRegistry.get(sessionID) ?? null;
+  },
+  async create(input: { location: { directory: string } }) {
+    createdSessions += 1;
+    const id = `created-${createdSessions}`;
+    const directory = input.location.directory;
+    const projectID = directory === "/tmp/far" ? "p9" : directory === "/tmp/p1" ? "p1" : "pNew";
+    const session: FakeSession = { id, projectID, location: { directory } };
+    sessionRegistry.set(id, session);
+    return session;
+  },
+};
+
 const ctx = {
   location: { project: { id: "p1", canonical: "/tmp/p1" }, directory: "/tmp/p1" },
   // plans.get resolves its render locale from storage (GUI-written); the fake
@@ -55,12 +92,7 @@ const ctx = {
       return "pt-br";
     },
   },
-  session: {
-    async synthetic(input: SyntheticInput) {
-      notifications.push(input);
-      return {};
-    },
-  },
+  session: sessionApi,
 };
 
 const handlers = createRpcHandlers(ctx as never);
@@ -70,30 +102,10 @@ const handlers = createRpcHandlers(ctx as never);
 type Unary<F> = F extends (input: infer I, ...rest: any[]) => infer R ? (input: I) => R : never;
 const h = handlers as unknown as { [K in keyof typeof handlers]: Unary<(typeof handlers)[K]> };
 
-// A second project entry for the SAME canonical directory (the duplicate stamp):
-// a different project id, the same folder. The move gate must accept it.
-const ctxDup = {
-  location: { project: { id: "p2", canonical: "/tmp/p1" }, directory: "/tmp/p1" },
-  session: {
-    async synthetic(input: SyntheticInput) {
-      notifications.push(input);
-      return {};
-    },
-  },
-};
-const hd = createRpcHandlers(ctxDup as never) as unknown as {
-  [K in keyof typeof handlers]: Unary<(typeof handlers)[K]>;
-};
-
-// A project in a different directory: the move gate must reject it.
+// A project in a different directory.
 const ctxFar = {
   location: { project: { id: "p9", canonical: "/tmp/far" }, directory: "/tmp/far" },
-  session: {
-    async synthetic(input: SyntheticInput) {
-      notifications.push(input);
-      return {};
-    },
-  },
+  session: sessionApi,
 };
 const hf = createRpcHandlers(ctxFar as never) as unknown as {
   [K in keyof typeof handlers]: Unary<(typeof handlers)[K]>;
@@ -997,24 +1009,29 @@ describe("planning gate (tool and RPC)", () => {
 });
 
 describe("duplicate project stamps", () => {
-  test("move accepts a duplicate stamp for the same directory and re-stamps", async () => {
+  test("move re-stamps to the TARGET session's project, not the caller's", async () => {
     const plan = await makePlan(); // stamp p1, /tmp/p1, session s1
-    const result = await hd.move({ id: plan.id, sessionID: "s2", locale: "en-us" });
+    // The caller is project p1; the target s3 carries the duplicate stamp p2
+    // for the SAME folder. The re-stamp follows the destination.
+    const result = await h.move({ id: plan.id, sessionID: "s3", locale: "en-us" });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.plan?.sessionID).toBe("s2");
+    expect(result.plan?.sessionID).toBe("s3");
     expect(result.plan?.projectID).toBe("p2");
     expect(result.plan?.projectDirectory).toBe("/tmp/p1");
-    expect((await h.get(plan.id))?.sessionID).toBe("s2");
+    expect((await h.get(plan.id))?.sessionID).toBe("s3");
   });
 
-  test("move rejects a plan from a different directory", async () => {
+  test("move crosses projects and re-stamps to the target's directory", async () => {
     const plan = await makePlan(); // /tmp/p1
-    const result = await hf.move({ id: plan.id, sessionID: "s2", locale: "en-us" });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toContain("outro projeto");
-    expect((await h.get(plan.id))?.sessionID).toBe("s1");
+    // sFar lives in p9, /tmp/far: the move is allowed and the plan follows.
+    const result = await hf.move({ id: plan.id, sessionID: "sFar", locale: "en-us" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan?.sessionID).toBe("sFar");
+    expect(result.plan?.projectID).toBe("p9");
+    expect(result.plan?.projectDirectory).toBe("/tmp/far");
+    expect((await h.get(plan.id))?.sessionID).toBe("sFar");
   });
 
   test("list scope project includes a plan stamped with the duplicate entry", async () => {
@@ -1028,5 +1045,149 @@ describe("duplicate project stamps", () => {
     if (!dup.ok) throw new Error(dup.error);
     const project = await h.list({ status: "all", scope: "project" });
     expect(project.some((item) => item.id === dup.plan.id)).toBe(true);
+  });
+});
+
+describe("move destinations", () => {
+  test("a directory target creates a session and attaches the plan to it", async () => {
+    const plan = await makePlan(); // s1, p1, /tmp/p1
+    notifications.length = 0;
+
+    const moved = await h.move({ id: plan.id, directory: "/tmp/far", locale: "pt-br" });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.plan?.sessionID.startsWith("created-")).toBe(true);
+    expect(moved.plan?.projectID).toBe("p9");
+    expect(moved.plan?.projectDirectory).toBe("/tmp/far");
+    // The destination session is notified, not the origin.
+    expect(notifications[0]?.sessionID).toBe(moved.plan?.sessionID);
+    expect(notifications[0]?.description).toContain("Moveu");
+    expect((await h.get(plan.id))?.sessionID).toBe(moved.plan?.sessionID);
+  });
+
+  test("exactly one destination is required", async () => {
+    const plan = await makePlan();
+    const both = await h.move({
+      id: plan.id,
+      sessionID: "s2",
+      directory: "/tmp/far",
+      locale: "en-us",
+    });
+    expect(both.ok).toBe(false);
+    if (both.ok) return;
+    expect(both.error).toContain("Choose one destination");
+
+    const neither = await h.move({ id: plan.id, locale: "en-us" });
+    expect(neither.ok).toBe(false);
+    expect((await h.get(plan.id))?.sessionID).toBe("s1");
+  });
+
+  test("an unknown destination session is refused", async () => {
+    const plan = await makePlan();
+    const result = await h.move({ id: plan.id, sessionID: "ghost", locale: "en-us" });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("Session not found");
+    expect((await h.get(plan.id))?.sessionID).toBe("s1");
+  });
+
+  test("moving to the plan's own session is a silent no-op", async () => {
+    const plan = await makePlan(); // s1
+    notifications.length = 0;
+    const result = await h.move({ id: plan.id, sessionID: "s1", locale: "pt-br" });
+    expect(result.ok).toBe(true);
+    expect(notifications).toHaveLength(0);
+    expect((await h.get(plan.id))?.sessionID).toBe("s1");
+  });
+
+  test("a running plan refuses a cross-project move but allows a same-project one", async () => {
+    const store = await requireStore();
+    const plan = await makePlan(); // s1, p1, /tmp/p1
+    const product = createProduct(store.db, { name: "MoveGuard", repos: [{ directory: "/tmp/p1" }] });
+    if (!product.ok) throw new Error(product.error);
+    const run = createRun(store.db, { productID: product.product.id, baseRef: "main" });
+    if (!run.ok) throw new Error(run.error);
+    const item = createRunItem(store.db, {
+      runID: run.run.id,
+      workItemID: "item-move",
+      planID: plan.id,
+    });
+    if (!item.ok) throw new Error(item.error);
+
+    try {
+      // Cross-project while the run owns the plan: the engine resolves the
+      // repository from project_directory, so the stamp must not change.
+      const cross = await h.move({ id: plan.id, sessionID: "sFar", locale: "en-us" });
+      expect(cross.ok).toBe(false);
+      if (cross.ok) return;
+      expect(cross.error).toContain("executing in another project");
+      expect((await h.get(plan.id))?.sessionID).toBe("s1");
+
+      // Same-project move stays allowed; the store skips the re-stamp.
+      const same = await h.move({ id: plan.id, sessionID: "s2", locale: "en-us" });
+      expect(same.ok).toBe(true);
+      if (!same.ok) return;
+      expect(same.plan?.sessionID).toBe("s2");
+      expect(same.plan?.projectID).toBe("p1");
+      expect(same.plan?.projectDirectory).toBe("/tmp/p1");
+    } finally {
+      setRunStatus(store.db, { id: run.run.id, status: "cancelled" });
+    }
+
+    // With the run closed the cross-project move goes through.
+    const after = await h.move({ id: plan.id, sessionID: "sFar", locale: "en-us" });
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    expect(after.plan?.projectID).toBe("p9");
+    expect(after.plan?.projectDirectory).toBe("/tmp/far");
+  });
+});
+
+describe("plans.move tool", () => {
+  const run = (input: Record<string, unknown>, sessionID = "s2") =>
+    moveTool(ctx as never).execute(input as never, { sessionID, messageID: "m1" } as never);
+
+  test("with no target it moves the plan into the calling session", async () => {
+    const plan = await makePlan(); // s1
+    const result = await run({ id: plan.id });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("Plano movido");
+    expect((result.metadata as { sessionID: string }).sessionID).toBe("s2");
+    expect((await h.get(plan.id))?.sessionID).toBe("s2");
+  });
+
+  test("a directory target creates the destination session", async () => {
+    const plan = await makePlan(); // s1
+    const result = await run({ id: plan.id, directory: "/tmp/far" });
+    expect(result.content).not.toContain("❌");
+    expect(result.content).toContain("nova sessão");
+    const metadata = result.metadata as { sessionID: string; createdSession: boolean };
+    expect(metadata.createdSession).toBe(true);
+    expect(metadata.sessionID.startsWith("created-")).toBe(true);
+    expect((await h.get(plan.id))?.projectDirectory).toBe("/tmp/far");
+  });
+
+  test("a session target re-attaches without creating anything", async () => {
+    const plan = await makePlan(); // s1
+    const result = await run({ id: plan.id, sessionID: "s3" });
+    expect(result.content).not.toContain("❌");
+    expect((result.metadata as { createdSession: boolean }).createdSession).toBe(false);
+    const moved = await h.get(plan.id);
+    expect(moved?.sessionID).toBe("s3");
+    expect(moved?.projectID).toBe("p2");
+  });
+
+  test("two destinations at once are refused", async () => {
+    const plan = await makePlan();
+    const result = await run({ id: plan.id, sessionID: "s2", directory: "/tmp/far" });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("Escolha um destino");
+    expect((await h.get(plan.id))?.sessionID).toBe("s1");
+  });
+
+  test("an unknown plan is reported, not thrown", async () => {
+    const result = await run({ id: "missing-plan" });
+    expect(result.content).toContain("❌");
+    expect(result.content).toContain("não encontrado");
   });
 });

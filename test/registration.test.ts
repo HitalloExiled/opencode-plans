@@ -36,6 +36,7 @@ describe("plans tool registration", () => {
       "progress",
       "status",
       "link",
+      "move",
       "addDiscussion",
       "comment",
       "resolveDiscussion",

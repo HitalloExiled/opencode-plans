@@ -1,6 +1,6 @@
 /**
- * Plans GUI — the dialogs: product creation, work-item registration and the
- * two project pickers ("Plan" and "Create/edit with AI").
+ * Plans GUI — the dialogs: product creation, work-item registration, the
+ * two project pickers ("Plan" and "Create/edit with AI") and the move picker.
  *
  * The legacy picker is the shared DirectoryBrowser; the new contract has no
  * equivalent, so the port simplifies it to a project listbox (one press
@@ -9,6 +9,12 @@
  * confirm flows — plan: ensure the directory as a product repo, store it on
  * the item, open the planning session there; AI: open the session only (the
  * directory is never registered).
+ *
+ * The move picker chooses a plan's destination: an existing session or a
+ * project (which creates a session there). Unlike the other dialogs it is
+ * opened from BOTH surfaces, so its per-open context carries the calling
+ * surface's rpc client and server — plans.db belongs to the server, and the
+ * move must land on the one that owns the plan.
  *
  * Reactivity: one factory instance owns host-owned editors (fixed creation
  * order survives hot reload); per-open context lives in closure stashes, since
@@ -55,6 +61,20 @@ export interface SetPlanContextInput {
   onPlanned?: ((sessionID: string) => void) | undefined;
 }
 
+/**
+ * What the move dialog is seeded with (set before the open, by the calling
+ * surface through init.js). The api/getServer pair is the CALLING surface's:
+ * the panel moves through the routed session's server, the overlay through
+ * its selected one — the plan's plans.db lives there.
+ */
+export interface SetMoveContextInput {
+  plan: Plan;
+  api: PlansRpcClient;
+  getServer: () => string | undefined | null;
+  /** The move landed: refresh, toast and (project target) open the new tab. */
+  onMoved: (plan: Plan, createdSession: boolean) => void;
+}
+
 /** What the dialogs need from their host. */
 export interface DialogsBundle {
   ctx: WindowContext;
@@ -74,8 +94,10 @@ export interface PlansDialogs {
   openWorkItemDialog(productID: string): void;
   setAiContext(input: SetAiContextInput): void;
   setPlanContext(input: SetPlanContextInput): void;
+  setMoveContext(input: SetMoveContextInput): void;
   openAiDialog(): void;
   openPlanDialog(): void;
+  openMoveDialog(): void;
 }
 
 /**
@@ -84,7 +106,7 @@ export interface PlansDialogs {
  */
 export function createDialogs(bundle: DialogsBundle): PlansDialogs {
   const { ctx } = bundle;
-  const { Dialog, Server, I18n } = ctx.services;
+  const { Dialog, Server, I18n, Sessions } = ctx.services;
 
   const T: TFunc = (key, args) => I18n.T(key, args);
   const localeId = () => I18n.Locale().id;
@@ -103,20 +125,26 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
   const itemTitleEd = ctx.CreateEditor("");
   const itemBodyEd = ctx.CreateEditor("");
   const pathEd = ctx.CreateEditor("");
+  const moveSearchEd = ctx.CreateEditor("");
 
   /* ---------- state ---------- */
 
   const itemSig = ctx.CreateSignal();
   const pickerSig = ctx.CreateSignal();
+  const moveSig = ctx.CreateSignal();
 
   let itemBusy = false;
   let itemError = "";
   let pickerBusy = false;
   let pickerError = "";
+  let moveBusy = false;
+  let moveError = "";
+  let moveMode: "session" | "project" = "session";
 
   // Per-open context; only one dialog is open at a time.
   let aiState: { product: Product; map: readonly WorkMapEntry[]; item: AiContextItem | null; action: "edit" | "create" } | null = null;
   let planState: { detail: WorkItemDetail; onPlanned: ((sessionID: string) => void) | null } | null = null;
+  let moveState: SetMoveContextInput | null = null;
   let itemProductID: string | null = null; // the work-item dialog's product (data fallback)
 
   // The picker's project list: the host's projects, de-duplicated by directory.
@@ -212,16 +240,65 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
     }
   }
 
+  /* ---------- move picker ---------- */
+
+  /**
+   * The move confirm: one destination, session OR project directory. The
+   * server resolves the target's project stamp (and creates the session for a
+   * directory target); the calling surface's onMoved refreshes and, for a
+   * created session, opens its tab.
+   */
+  async function confirmMove(target: { sessionID: string } | { directory: string }): Promise<void> {
+    if (!moveState || moveBusy) return;
+    const { plan, api, onMoved } = moveState;
+    moveBusy = true;
+    moveError = "";
+    moveSig.Fire();
+    try {
+      const result = await api.move(
+        { id: plan.id, ...target, locale: I18n.Locale().tag },
+        { directory: plan.projectDirectory },
+      );
+      if (!result?.ok || !result.plan) {
+        throw new Error(result?.error ?? T("toast.moveError"));
+      }
+      const moved = result.plan;
+      const createdSession = "directory" in target;
+      // Land first, close second (the plan picker's order): a created session
+      // opens its tab and clears the overlay-restore flag through
+      // closeOverlay, so dismiss() below does not bring the overlay back on
+      // top of the new tab. A session target keeps the flag, so the overlay
+      // comes back through onDialogClosed.
+      onMoved(moved, createdSession);
+      dismiss();
+    } catch (cause) {
+      moveError = errorMessage(cause);
+    } finally {
+      moveBusy = false;
+      moveSig.Fire();
+    }
+  }
+
+  function switchMoveMode(mode: "session" | "project"): void {
+    if (moveMode === mode) return;
+    moveMode = mode;
+    moveError = "";
+    moveSearchEd.SetText("");
+    moveSig.Fire();
+  }
+
   /* ---------- project list ---------- */
 
   // The host's project list, de-duplicated by directory (the host can list
-  // the same project twice). Fetched when a picker opens.
-  async function loadProjects(): Promise<void> {
+  // the same project twice). Fetched when a picker opens. The move picker
+  // passes its CALLING surface's server (the plan's plans.db lives there);
+  // the ai/plan pickers use the overlay's.
+  async function loadProjects(serverKey: string | undefined | null = bundle.getServer()): Promise<void> {
     projectsLoading = true;
     pickerSig.Fire();
+    moveSig.Fire();
     try {
-      const server = bundle.getServer();
-      const res = await Server.RequestAsync("GET", "/api/project", undefined, server ? { server } : undefined);
+      const res = await Server.RequestAsync("GET", "/api/project", undefined, serverKey ? { server: serverKey } : undefined);
       if (res.ok && Array.isArray(res.json)) {
         const rows = res.json as ProjectRow[];
         const seen = new Set<string>();
@@ -242,10 +319,13 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
       }
     } catch (cause) {
       projects = [];
-      pickerError = errorMessage(cause);
+      // The error belongs to whichever picker is open.
+      if (moveState) moveError = errorMessage(cause);
+      else pickerError = errorMessage(cause);
     }
     projectsLoading = false;
     pickerSig.Fire();
+    moveSig.Fire();
   }
 
   /* ---------- render ---------- */
@@ -371,6 +451,156 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
     return col({ key: K(`picker-body-${mode}`), w: "full", gap: 10 }, children);
   }
 
+  /* ---------- move picker render ---------- */
+
+  /** Sessions shown at once; beyond this the search must narrow the list. */
+  const MOVE_SESSION_CAP = 100;
+
+  function renderMove(view: View): UiNode {
+    const version = `${localeId()}:${moveSearchEd.Version()}:${pathEd.Version()}:${moveSig.Version()}`;
+    void version; // tracking guard only; Memo wrap removed — cached node loses click focus (#399)
+    const plan = moveState?.plan;
+    const search = moveSearchEd.Text().trim().toLowerCase();
+    const matches = (value: string): boolean => value.toLowerCase().includes(search);
+
+    const children: UiNode[] = [
+      // Mode toggle: an existing session or a project (creates a session).
+      row({ w: "full", gap: 6 }, [
+        button({
+          key: K("move-mode-session"),
+          text: T("session"),
+          size: "small",
+          variant: moveMode === "session" ? "contrast" : "ghost",
+          onPress: view.Handler(() => switchMoveMode("session")),
+        }),
+        button({
+          key: K("move-mode-project"),
+          text: T("project"),
+          size: "small",
+          variant: moveMode === "project" ? "contrast" : "ghost",
+          onPress: view.Handler(() => switchMoveMode("project")),
+        }),
+      ]),
+      text(moveMode === "session" ? T("move.hint.session") : T("move.hint.project"), {
+        size: 12,
+        color: "text-weak",
+        wrap: true,
+      }),
+      field({
+        key: K("move-search"),
+        editor: moveSearchEd,
+        placeholder: moveMode === "session" ? T("move.search.session") : T("move.search.project"),
+      }),
+    ];
+
+    if (moveMode === "session") {
+      // The host's known sessions on the plan's server: top-level only (a
+      // subagent session is not a destination), newest first, minus the
+      // session the plan already belongs to.
+      const server = moveState?.getServer();
+      const all = Sessions.List(server ? { server } : undefined)
+        .filter((session) => !session.parentId && session.id !== plan?.sessionID)
+        .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+      const filtered = search
+        ? all.filter((session) => matches(session.title) || matches(session.directory) || matches(session.id))
+        : all;
+      const shown = filtered.slice(0, MOVE_SESSION_CAP);
+      if (shown.length === 0) {
+        children.push(text(T("move.sessions.empty"), { size: 12, color: "text-weak" }));
+      } else {
+        children.push(
+          listbox(
+            { key: K("move-session-list"), w: "full", gap: 4, maxH: 280, scrollY: true, label: T("move.sessions.label") },
+            shown.map((session) =>
+              option(
+                {
+                  key: K(`move-session-${session.id}`),
+                  focusable: true,
+                  label: session.title || session.id,
+                  onPress: view.Handler(() => void confirmMove({ sessionID: session.id })),
+                },
+                [
+                  text(session.title || session.id, { size: 13, color: "text-base", wrap: true }),
+                  text(session.directory, { size: 11, color: "text-weaker", wrap: true }),
+                ],
+              ),
+            ),
+          ),
+        );
+        if (filtered.length > shown.length) {
+          children.push(text(T("move.sessions.more"), { size: 11, color: "text-weaker" }));
+        }
+      }
+    } else if (projectsLoading) {
+      children.push(loadingRow(T("move.loading")));
+    } else {
+      const filtered = search
+        ? projects.filter((project) => matches(project.name) || matches(project.directory))
+        : projects;
+      if (filtered.length === 0) {
+        children.push(text(T("work.plan.dialog.empty"), { size: 12, color: "text-weak" }));
+      } else {
+        children.push(
+          listbox(
+            { key: K("move-project-list"), w: "full", gap: 4, maxH: 240, scrollY: true, label: T("work.plan.dialog.projects") },
+            filtered.map((project) =>
+              option(
+                {
+                  key: K(`move-project-${project.id}`),
+                  focusable: true,
+                  label: `${project.name} — ${project.directory}`,
+                  onPress: view.Handler(() => void confirmMove({ directory: project.directory })),
+                },
+                [
+                  text(project.name, { size: 13, color: "text-base", wrap: true }),
+                  text(project.directory, { size: 11, color: "text-weaker", wrap: true }),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      // A directory outside the project list is a valid destination too (the
+      // server creates the session there); Enter or the Mover button confirms.
+      children.push(
+        field({
+          key: K("move-path"),
+          editor: pathEd,
+          placeholder: T("work.plan.dialog.pathPlaceholder"),
+          onSubmit: view.Handler((event) => void confirmMove({ directory: event.text ?? "" })),
+        }),
+      );
+    }
+
+    if (moveError !== "") children.push(errorBanner(moveError));
+
+    const footer: UiNode[] = [
+      button({
+        key: K("move-cancel"),
+        text: T("cancel"),
+        size: "small",
+        variant: "ghost",
+        onPress: view.Handler(() => dismiss()),
+      }),
+    ];
+    if (moveMode === "project") {
+      footer.push(
+        button({
+          key: K("move-confirm"),
+          text: T("move.confirm"),
+          size: "small",
+          variant: "contrast",
+          loading: moveBusy,
+          disabled: moveBusy || pathEd.Text().trim() === "",
+          onPress: view.Handler(() => void confirmMove({ directory: pathEd.Text() })),
+        }),
+      );
+    }
+    children.push(row({ w: "full", gap: 8, justify: "end" }, footer));
+
+    return col({ key: K("move-body"), w: "full", gap: 10 }, children);
+  }
+
   /* ---------- specs and open functions ---------- */
 
   /**
@@ -398,6 +628,13 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
         title: planState?.detail ? T("work.plan.dialog.title", { title: planState.detail.item.title }) : T("work.plan"),
         size: "tall",
         render: (view) => renderPicker(view, "plan"),
+        onDismiss: () => dismiss(),
+      },
+      {
+        id: "move",
+        title: moveState ? T("move.dialog.title", { title: moveState.plan.title }) : T("moveAction"),
+        size: "tall",
+        render: (view) => renderMove(view),
         onDismiss: () => dismiss(),
       },
     ];
@@ -451,12 +688,36 @@ export function createDialogs(bundle: DialogsBundle): PlansDialogs {
     void loadProjects();
   }
 
+  /**
+   * The move context, set before the open: the plan, the CALLING surface's
+   * rpc/server pair and the landed callback. The dialog re-registers with its
+   * dynamic title (the plan being moved), like the other pickers.
+   */
+  function setMoveContext(input: SetMoveContextInput): void {
+    moveState = input;
+    moveMode = "session";
+    moveBusy = false;
+    moveError = "";
+    moveSearchEd.SetText("");
+    pathEd.SetText("");
+    moveSig.Fire();
+  }
+
+  function openMoveDialog(): void {
+    Dialog.Open("move");
+    // Sessions come from the host service (synchronous); projects are fetched
+    // from the plan's server.
+    void loadProjects(moveState?.getServer());
+  }
+
   return {
     specs,
     openWorkItemDialog,
     setAiContext,
     setPlanContext,
+    setMoveContext,
     openAiDialog,
     openPlanDialog,
+    openMoveDialog,
   };
 }

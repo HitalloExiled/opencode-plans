@@ -31,7 +31,7 @@ import { col, icon, row, select, text } from "@opencode/ui";
 
 import { createRpc } from "./rpc";
 import { createExecution } from "./execution";
-import { createPlansBody, WorkItemLink } from "./body";
+import { createPlansBody, WorkItemLink, MoveDialogInput } from "./body";
 import { createWorkBody, WorkAiDialogInput, PlanDialogInput } from "./work";
 import { createDialogs } from "./dialogs";
 import { createPlanPill } from "./pill";
@@ -282,6 +282,7 @@ module.exports = defineWindow((ctx) => {
     isActive: () => panelVisible(),
     // The plan detail deep-links its work item into the overlay.
     onOpenWorkItem: openWorkItemDeepLink,
+    openMoveDialog,
     comboPopoverId: "combo-panel",
   });
 
@@ -298,6 +299,7 @@ module.exports = defineWindow((ctx) => {
     executionFor: execution.executionFor,
     closeOverlay,
     onOpenWorkItem: openWorkItemDeepLink,
+    openMoveDialog,
     comboPopoverId: "combo-modal",
     isActive: () => Dialog.IsOpen("overlay") && overlayMode === "plans",
   });
@@ -338,18 +340,23 @@ module.exports = defineWindow((ctx) => {
 
   let aiReg: Contribution | null = null;
   let planReg: Contribution | null = null;
+  let moveReg: Contribution | null = null;
 
   // The picker titles follow their open context (the AI action, the item
-  // being planned) and the spec title is fixed at registration: re-register
-  // both right before they open, the notes form pattern.
+  // being planned, the plan being moved) and the spec title is fixed at
+  // registration: re-register them right before they open, the notes form
+  // pattern.
   function refreshPickerRegs(): void {
     if (aiReg != null) aiReg.Withdraw();
     if (planReg != null) planReg.Withdraw();
+    if (moveReg != null) moveReg.Withdraw();
     aiReg = null;
     planReg = null;
+    moveReg = null;
     for (const spec of dialogs.specs()) {
       if (spec.id === "ai") aiReg = ctx.AddDialog(spec);
       else if (spec.id === "plan") planReg = ctx.AddDialog(spec);
+      else if (spec.id === "move") moveReg = ctx.AddDialog(spec);
     }
   }
 
@@ -373,6 +380,15 @@ module.exports = defineWindow((ctx) => {
     dialogs.setPlanContext(input);
     refreshPickerRegs();
     dialogs.openPlanDialog();
+  }
+
+  // The move picker opens from BOTH surfaces; the input carries the calling
+  // surface's rpc/server pair so the move lands on the plan's own server.
+  function openMoveDialog(input: MoveDialogInput): void {
+    overlayWasOpen = Dialog.IsOpen("overlay");
+    dialogs.setMoveContext(input);
+    refreshPickerRegs();
+    dialogs.openMoveDialog();
   }
 
   // Restore each surface's persisted screen (open plan, search, filters);
@@ -467,7 +483,7 @@ module.exports = defineWindow((ctx) => {
     // The static-title dialogs; the pickers re-register on every open.
     refreshPickerRegs();
     for (const spec of dialogs.specs()) {
-      if (spec.id === "ai" || spec.id === "plan") continue;
+      if (spec.id === "ai" || spec.id === "plan" || spec.id === "move") continue;
       dialogRegs.push(ctx.AddDialog(spec));
     }
   }

@@ -71,6 +71,17 @@ export interface WorkItemLink {
   productID: string;
 }
 
+/**
+ * What the move picker is seeded with: the plan plus the CALLING surface's
+ * rpc/server pair (plans.db belongs to the server) and the landed callback.
+ */
+export interface MoveDialogInput {
+  plan: Plan;
+  api: PlansRpcClient;
+  getServer: () => string | undefined | null;
+  onMoved: (plan: Plan, createdSession: boolean) => void;
+}
+
 /** Item title and product, resolved once per work item id. `null` means the
  * item is gone (or the query failed); the link is dropped. Module-level so
  * both surfaces and hot reloads share one cache, like the legacy Map. */
@@ -97,6 +108,8 @@ export interface PlansBodyBundle {
   closeOverlay: () => void;
   /** the deep link into the overlay's work screen (absent until wired) */
   onOpenWorkItem?: ((itemID: string, item: WorkItemLink) => void) | undefined;
+  /** opens the move picker (destination: a session or a project) */
+  openMoveDialog: (input: MoveDialogInput) => void;
   /** the project-filter popover id */
   comboPopoverId: string;
   /** whether this surface is on screen */
@@ -304,9 +317,45 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
   const basename = (path: string): string => path.split("/").pop() || path;
   const shortSession = (id: string): string => (id.length > 14 ? `${id.slice(0, 14)}…` : id);
 
-  function canMove(plan: Plan): boolean {
-    const id = bundle.getSessionId();
-    return Boolean(id) && id !== plan.sessionID;
+  // Moving targets a SELECTED destination (a session or a project), so any
+  // plan can move — no routed-session gate. The server guards a cross-project
+  // move of a running plan.
+  function openMovePicker(plan: Plan): void {
+    bundle.openMoveDialog({
+      plan,
+      api,
+      getServer: bundle.getServer,
+      onMoved: (moved, createdSession) => void onMoveDone(moved, createdSession),
+    });
+  }
+
+  /** The move landed: refresh this surface; a created session opens its tab. */
+  async function onMoveDone(plan: Plan, createdSession: boolean): Promise<void> {
+    if (createdSession) {
+      // A new session was created in the target project: land on its tab
+      // (openSessionTab closes the overlay), then refresh underneath.
+      openSessionTab(ctx, plan.sessionID, bundle.getServer(), bundle.closeOverlay);
+      detail = null;
+      selectedID = null;
+      selSig.Fire();
+      await load(true);
+      Toast.Success(T("toast.movedNewSession"));
+      mirror();
+      return;
+    }
+    const routed = bundle.getSessionId();
+    if (routed && plan.sessionID !== routed) {
+      // The plan left the routed session: it is no longer in this panel's list.
+      detail = null;
+      selectedID = null;
+    } else {
+      detail = plan;
+      selectedID = plan.id;
+    }
+    selSig.Fire();
+    await load(true);
+    Toast.Success(T("toast.moved"));
+    mirror();
   }
 
   function projectLabelFor(plan: Plan): string {
@@ -536,29 +585,6 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
       filterSig.Fire();
       selSig.Fire();
       mirror();
-    }
-  }
-
-  async function moveCurrent(): Promise<void> {
-    const id = selectedID;
-    const sid = bundle.getSessionId();
-    if (!id || !sid) return;
-    saving = true;
-    filterSig.Fire();
-    try {
-      const result = await api.move({ id, sessionID: sid, locale: localeTag() }, { directory: bundle.getDirectory() });
-      if (!result?.ok) throw new Error(result?.error ?? T("toast.moveError"));
-      if (result.plan) {
-        detail = result.plan;
-        selSig.Fire();
-      }
-      await load(true);
-      Toast.Success(T("toast.moved"));
-    } catch (cause) {
-      showError(T("toast.moveError"), cause);
-    } finally {
-      saving = false;
-      filterSig.Fire();
     }
   }
 
@@ -945,16 +971,14 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
     } else {
       items.push({ id: "active", title: T("reopen"), icon: "arrow-undo-down", enabled: !saving });
     }
-    if (canMove(plan)) {
-      items.push({ id: "move", title: T("moveToSession"), enabled: !saving });
-    }
+    items.push({ id: "move", title: T("moveAction"), enabled: !saving });
     items.push({ kind: "separator" });
     items.push({ id: "edit", title: T("editPlan"), icon: "edit" });
     items.push({ id: "remove", title: T("remove"), icon: "trash", danger: true, enabled: !saving });
     const picked = await Menu.OpenAsync({ anchorKey: K("detail-more"), items });
     if (!picked) return;
     if (picked === "done" || picked === "archived" || picked === "active") void changeStatus(picked);
-    else if (picked === "move") void moveCurrent();
+    else if (picked === "move") openMovePicker(plan);
     else if (picked === "edit") openEditPlan(plan);
     else if (picked === "remove") void removeCurrent();
   }
@@ -1341,6 +1365,18 @@ export function createPlansBody(bundle: PlansBodyBundle): PlansBody {
         }),
       );
     }
+    // The move picker: a visible button beside the kebab entry (both open the
+    // same destination picker — a session or a project).
+    actionChildren.push(
+      button({
+        key: K("detail-move"),
+        text: T("moveAction"),
+        size: "small",
+        variant: "ghost",
+        disabled: saving,
+        onPress: view.Handler(() => openMovePicker(plan)),
+      }),
+    );
     actionChildren.push(
       box({ grow: 1 }),
       iconButton({
